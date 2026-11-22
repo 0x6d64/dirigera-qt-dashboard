@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Source of the app icon. Colours match theme.py: ACCENT, SURFACE, TEMP_WARM. -->
+  <rect x="12" y="12" width="232" height="232" rx="56" fill="#1F5FD1"/>
+  <path d="M128 46 L214 122 H194 V206 H62 V122 H42 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="8" stroke-linejoin="round"/>
+  <circle cx="128" cy="148" r="34" fill="#FFB45E"/>
+  <circle cx="128" cy="148" r="14" fill="#FFFFFF" fill-opacity="0.85"/>
+</svg>
