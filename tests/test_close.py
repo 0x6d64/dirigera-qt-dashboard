@@ -118,3 +118,37 @@ def test_timers_started_while_closing_do_nothing(
     assert not connected._event_timer.isActive()
     release.set()
     worker.wait(5000)
+
+
+def test_close_ends_even_if_a_workers_finished_signal_is_lost(
+    connected: Any, wait_until: Wait, quits: list[bool]
+) -> None:
+    lamp = make_device("light", "l2", "Lamp", is_on=True, light_level=40)
+    card = connected.create_device_widget(lamp)
+    release = threading.Event()
+    worker = connected.run_device_command(card, lambda: release.wait(5), "wait")
+    worker.blockSignals(True)  # as if it ended before anyone listened
+    connected.close()
+    assert connected._close_pending
+    release.set()
+    wait_until(lambda: bool(quits))
+
+
+def test_nothing_is_sent_while_a_close_is_pending(
+    connected: Any, wait_until: Wait, quits: list[bool]
+) -> None:
+    lamp = make_device("light", "l2", "Lamp", is_on=True, light_level=40)
+    card = connected.create_device_widget(lamp)
+    other = connected.create_device_widget(
+        make_device("light", "l3", "Other", is_on=True, light_level=40)
+    )
+    release = threading.Event()
+    connected.run_device_command(card, lambda: release.wait(5), "wait")
+    connected.close()
+    sent: list[int] = []
+    assert connected.run_device_command(other, lambda: sent.append(1), "late") is None
+    connected.trigger_scene(connected.scenes_grid.cards()[0])
+    assert connected._scene_workers == []
+    release.set()
+    wait_until(lambda: bool(quits))
+    assert sent == []

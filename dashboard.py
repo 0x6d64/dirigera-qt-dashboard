@@ -86,6 +86,8 @@ SCENE_REFRESH_DELAY_MS = 1500
 # The hub applies an adaptive profile a few seconds after the command; the
 # card then learns what it really did (t-15, doc/dirigera-api.md §5 item 7).
 ADAPTIVE_REFRESH_DELAY_MS = 5000
+# How often a pending close looks whether the last worker has ended.
+CLOSE_POLL_MS = 100
 # First-load placeholders: how many, and how tall (about one device card).
 SKELETON_CARDS = 3
 SKELETON_HEIGHT = theme.SP24 * 5
@@ -271,6 +273,11 @@ class DirigeraDashboard(QMainWindow):
         self._event_gap = False
         # Set while a close waits for running workers (see closeEvent).
         self._close_pending = False
+        # Polls instead of waiting for `finished`: a worker that ends while the
+        # close is being set up would never deliver it (t-104).
+        self._close_timer = QTimer(self)
+        self._close_timer.setInterval(CLOSE_POLL_MS)
+        self._close_timer.timeout.connect(self._finish_pending_close)
         # (room section, its card grid), in display order, for search filtering.
         self._room_sections: List[Tuple[QWidget, CardGrid]] = []
         # Live widgets, so a refresh updates them in place (t-19): room id ->
@@ -1350,7 +1357,12 @@ class DirigeraDashboard(QMainWindow):
         card is pending is ignored (nothing is sent, `None` is returned) and
         the card is resynced, so a control snaps back to the real value. This
         keeps two quick commands from racing on the hub.
+
+        Nothing is sent once a close is pending: a late slider commit must not
+        start a worker while the window waits for the others.
         """
+        if self._close_pending:
+            return None
         if card.is_pending:
             card.sync_from_device()
             return None
@@ -1535,6 +1547,8 @@ class DirigeraDashboard(QMainWindow):
         Feedback stays inline in the tile: the design forbids a modal dialog
         for scene activation (§8.10.3).
         """
+        if self._close_pending:
+            return
         self._scene_workers = [w for w in self._scene_workers if w.isRunning()]
         tile.set_busy(True)
 
@@ -1604,25 +1618,21 @@ class DirigeraDashboard(QMainWindow):
         discovery = getattr(self, "discovery_thread", None)
         if discovery is not None and discovery.isRunning():
             discovery.request_stop()
-        running = self._running_workers()
-        if not running:
+        if not self._running_workers():
+            self._close_timer.stop()
             super().closeEvent(event)
             return
         if event is not None:
             event.ignore()
         self.hide()
-        if not self._close_pending:
-            self._close_pending = True
-            for worker in running:
-                worker.finished.connect(self._finish_pending_close)
+        self._close_pending = True
+        self._close_timer.start()
 
     def _finish_pending_close(self) -> None:
         """Complete a deferred close once no worker is running any more."""
-        sender = self.sender()
-        if isinstance(sender, QThread):
-            sender.wait()  # finished is emitted just before run() returns
         if self._running_workers():
             return
+        self._close_timer.stop()
         self.close()
         # A hidden window closing does not trigger quit-on-last-window.
         QApplication.quit()
