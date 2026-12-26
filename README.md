@@ -22,11 +22,11 @@ describe what the app talks to. The app uses the unofficial
     shown.
   - **Sensors and other devices**: their current state
 - **Adaptive profiles**: a light that can follow one of the hub's adaptive
-  profiles shows which one it follows, and you pick another from its card. The
-  profiles themselves are created in the IKEA app only. "Off" is shown as the
-  state but cannot be chosen yet; changing the light's brightness or warmth
-  ends the profile on the hub, and the card then shows what the hub applied
-  after a few seconds.
+  profiles shows which one it follows, and you pick another from its card, or
+  "Off" to end adaptive mode. The profiles themselves are created in the IKEA
+  app only. A manual brightness, warmth or colour change may also end the
+  profile; the hub decides, and the card shows what it applied after a few
+  seconds.
 - **Room colours**: a switch above the rooms marks each room with the colour
   you gave it in the IKEA app (a dot by the room name and a coloured card
   edge). It is off by default, and the choice is remembered.
@@ -96,6 +96,16 @@ uv run dirigera-dashboard
 ```
 
 (`uv run python main.py` works too.)
+
+On Windows you can create a desktop shortcut with the app icon that starts
+without a console window (run `uv sync` first):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\create_shortcut.ps1
+```
+
+Add `-Folder <path>` to put it somewhere else. The shortcut holds absolute
+paths, so create it again after moving the repository.
 
 Enter the hub IP and token, then click **Connect**. To fill in the IP
 automatically, click **Discover**.
