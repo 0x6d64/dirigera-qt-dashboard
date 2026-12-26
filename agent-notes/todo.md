@@ -175,7 +175,7 @@ is backlog.
 - [x] **t-105 [B·S]** A failing scene fetch (for example an unknown scene icon) throws away the fetched devices, so the whole refresh fails.
 - [x] **t-106 [B·M]** A refresh that overlaps a command can show the old state after the command succeeded.
 - [x] **t-107 [B·S]** Finished worker threads are never deleted and pile up while the app runs.
-- [ ] **t-108 [C·S]** Renames reach neither the energy cards nor the scene tiles (same for a changed scene icon).
+- [x] **t-108 [C·S]** Renames reach neither the energy cards nor the scene tiles (same for a changed scene icon).
 - [ ] **t-109 [C·S]** `generate_token.py` can crash on a non-UTF-8 output before it prints the token.
 - [ ] **t-110 [C·M]** One device with unexpected data fails the whole refresh: fetch `/devices` once and convert device by device (`doc/dirigera-api.md` §1 finding 2). Wait for the hub endpoint probe before planning.
 - [ ] **t-111 [C·S]** Stopping the event listener runs on the GUI thread and can freeze a close for about 3 s.

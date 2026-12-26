@@ -44,10 +44,7 @@ class SceneTile(QFrame):
         self._on_activate = on_activate
         self._activated_ms = activated_ms
 
-        info = getattr(scene, "info", None)
-        self.full_name = str(
-            getattr(info, "name", None) or getattr(scene, "id", "Unknown scene")
-        )
+        self.full_name = ""  # set by `_show_scene`
 
         self.setMinimumWidth(SCENE_MIN_WIDTH)
         self.setFrameShape(QFrame.Shape.StyledPanel)
@@ -64,15 +61,9 @@ class SceneTile(QFrame):
 
         self.glyph_label = QLabel()
         self.glyph_label.setFixedSize(GLYPH_SIZE, GLYPH_SIZE)
-        self.glyph_label.setPixmap(
-            render_icon(
-                scene_icon_name(getattr(info, "icon", None)), theme.ACCENT, GLYPH_SIZE
-            )
-        )
         header.addWidget(self.glyph_label, alignment=Qt.AlignmentFlag.AlignTop)
 
-        self.name_label = QLabel(self.full_name)
-        self.name_label.setToolTip(self.full_name)
+        self.name_label = QLabel()
         self.name_label.setStyleSheet(f"""
             QLabel {{
                 color: {theme.TEXT};
@@ -98,7 +89,6 @@ class SceneTile(QFrame):
 
         self.activate_button = QPushButton("Activate")
         self.activate_button.setProperty("buttonVariant", "primary")
-        self.activate_button.setAccessibleName(f"Activate {self.full_name}")
         self.activate_button.clicked.connect(self._activate)
         footer.addWidget(self.activate_button)
 
@@ -110,14 +100,27 @@ class SceneTile(QFrame):
         self._reset_timer.setSingleShot(True)
         self._reset_timer.timeout.connect(self.reset)
 
-    def update_from_scene(self, scene: Any) -> None:
-        """Adopt a freshly fetched `scene` object (t-19).
+        self._show_scene()
 
-        The tile only shows name and glyph, which a refresh does not change,
-        so nothing is redrawn; only the object that activation triggers is
-        replaced.
-        """
+    def update_from_scene(self, scene: Any) -> None:
+        """Adopt a freshly fetched `scene` object (t-19), with its name and glyph."""
         self.scene = scene
+        self._show_scene()
+
+    def _show_scene(self) -> None:
+        """Show the name and glyph of `self.scene`."""
+        info = getattr(self.scene, "info", None)
+        self.full_name = str(
+            getattr(info, "name", None) or getattr(self.scene, "id", "Unknown scene")
+        )
+        self.name_label.setText(self.full_name)
+        self.name_label.setToolTip(self.full_name)
+        self.activate_button.setAccessibleName(f"Activate {self.full_name}")
+        self.glyph_label.setPixmap(
+            render_icon(
+                scene_icon_name(getattr(info, "icon", None)), theme.ACCENT, GLYPH_SIZE
+            )
+        )
 
     @property
     def is_activated(self) -> bool:

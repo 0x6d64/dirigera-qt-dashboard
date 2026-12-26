@@ -536,3 +536,30 @@ def test_finished_workers_are_deleted(
         window.run_device_command(card, lambda: None, "nothing")
         wait_until(lambda: not window.findChildren(QThread))
     assert window._command_workers == []
+
+
+def test_renames_reach_scene_tiles_and_energy_cards(window: Any) -> None:
+    def meter(name: str) -> Any:
+        return make_device("outlet", "o1", name, current_active_power=5.0)
+
+    window._on_refreshed([meter("Old plug")], [StubScene("s1", "Old scene")])
+    window._on_refreshed([meter("New plug")], [StubScene("s1", "New scene")])
+    tile = window.scenes_grid.cards()[0]
+    assert tile.name_label.text() == "New scene"
+    assert tile.activate_button.accessibleName() == "Activate New scene"
+    card = window.energy_view.cards()[0]
+    assert card.full_name == "New plug"
+    assert card.reset_button.accessibleName() == "New plug reset usage"
+
+
+def test_a_changed_scene_icon_is_redrawn(window: Any) -> None:
+    def scene(icon: str) -> Any:
+        stub = StubScene("s1", "Evening")
+        stub.info.icon = icon
+        return stub
+
+    window._on_refreshed([], [scene("scenes_book")])
+    tile = window.scenes_grid.cards()[0]
+    before = tile.glyph_label.pixmap().toImage()
+    window._on_refreshed([], [scene("scenes_moon")])
+    assert tile.glyph_label.pixmap().toImage() != before

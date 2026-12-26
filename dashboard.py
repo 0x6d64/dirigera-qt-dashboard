@@ -1051,6 +1051,7 @@ class DirigeraDashboard(QMainWindow):
             (
                 str(getattr(s, "id", "")),
                 str(getattr(getattr(s, "info", None), "name", "")),
+                str(getattr(getattr(s, "info", None), "icon", "")),
             )
             for s in scenes
         ]

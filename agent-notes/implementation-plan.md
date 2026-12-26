@@ -72,7 +72,7 @@ requirements and this plan.
 3. Test: after many refreshes and commands the window holds no extra `QThread`
    children.
 
-#### Commit 5 — "update names on energy cards and scene tiles" (t-108)
+#### Commit 5 — "update names on energy cards and scene tiles" (t-108) ✓ executed 2026-12-26
 1. `EnergyCard` redraw adopts the new name, including the reset buttons'
    accessible names.
 2. `SceneTile.update_from_scene` adopts name, glyph and accessible name; fix its
