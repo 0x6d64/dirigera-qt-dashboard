@@ -97,15 +97,18 @@ uv run dirigera-dashboard
 
 (`uv run python main.py` works too.)
 
-On Windows you can create a desktop shortcut with the app icon that starts
-without a console window (run `uv sync` first):
+On Windows you can create shortcuts with the app icon that start without a
+console window, one on the desktop and one in the Start menu (run `uv sync`
+first):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\create_shortcut.ps1
 ```
 
-Add `-Folder <path>` to put it somewhere else. The shortcut holds absolute
-paths, so create it again after moving the repository.
+Add `-Folder <path>` to put the desktop one somewhere else. To pin the app to
+the taskbar, remove any older pin first, then pin the shortcut or the running
+window. The shortcuts hold absolute paths, so create them again after moving the
+repository.
 
 Enter the hub IP and token, then click **Connect**. To fill in the IP
 automatically, click **Discover**.
