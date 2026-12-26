@@ -38,6 +38,17 @@ def _always_have_qapp(qapp: QApplication) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_real_hub(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may reach a real hub; tests that connect install a stub."""
+    import workers
+
+    def refuse(token: str, ip_address: str) -> Any:
+        raise RuntimeError("tests have no hub")
+
+    monkeypatch.setattr(workers, "Hub", refuse)
+
+
+@pytest.fixture(autouse=True)
 def isolated_ui_settings(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Point the UI settings at a temp dir so no test touches the real ones."""
     path = tmp_path_factory.mktemp("ui-settings")

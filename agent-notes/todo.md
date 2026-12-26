@@ -170,7 +170,7 @@ owner requests. t-102 to t-109 are planned in `implementation-plan.md`; the rest
 is backlog.
 
 - [ ] **t-102 [B·S]** Connect automatically on start when `config.ini` holds an IP and a token (`req-27`).
-- [ ] **t-103 [B·M]** "Remember this hub" checkbox, ticked by default: save the IP and token to `config.ini` after a successful connect (`req-28`).
+- [x] **t-103 [B·M]** "Remember this hub" checkbox, ticked by default: save the IP and token to `config.ini` after a successful connect (`req-28`).
 - [x] **t-104 [A·M]** Closing the window can leave a hidden process running forever: a worker that ends during `closeEvent` loses its `finished` signal, and a command can start while the close is pending (`req-14`).
 - [x] **t-105 [B·S]** A failing scene fetch (for example an unknown scene icon) throws away the fetched devices, so the whole refresh fails.
 - [x] **t-106 [B·M]** A refresh that overlaps a command can show the old state after the command succeeded.

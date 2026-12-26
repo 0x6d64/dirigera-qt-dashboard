@@ -83,7 +83,7 @@ requirements and this plan.
 1. Replace "✓" and "✗" in `generate_token.py` with ASCII text.
 2. Test: run `main()` with stubbed auth calls and a cp1252 output.
 
-#### Commit 7 — "remember the hub after connecting" (t-103)
+#### Commit 7 — "remember the hub after connecting" (t-103) ✓ executed 2026-12-26
 1. "Remember this hub" checkbox in `ConnectionBlock`, ticked by default,
    disabled while connecting.
 2. `save_hub_credentials(path, ip, token)` in `settings.py`: change only the

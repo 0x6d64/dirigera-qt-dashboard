@@ -1,10 +1,15 @@
-"""Settings: the [discovery] section of config.ini and the UI preferences.
+"""Settings: config.ini (parsing and saving the hub) and the UI preferences.
 
 Only `QtCore` is imported here, so the parsers stay free of widgets.
 """
 
+import configparser
 import ipaddress
+import os
+import re
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Mapping, Optional, Tuple
 
 from PyQt6.QtCore import QSettings
@@ -113,6 +118,66 @@ def parse_energy_settings(
             problems.append(f"currency: use 1 to {MAX_CURRENCY_LENGTH} characters")
 
     return settings, problems
+
+
+def _read_sections(text: str) -> dict[str, dict[str, str]]:
+    """Every section of an ini text, parsed as the dashboard parses it."""
+    config = configparser.ConfigParser(interpolation=None)
+    config.read_string(text)
+    return {name: dict(config[name]) for name in config.sections()}
+
+
+def _set_hub_keys(text: str, values: Mapping[str, str]) -> str:
+    """`text` with the `[hub]` keys set; every other line stays as it is."""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lines = text.splitlines(keepends=True)
+    if lines and not lines[-1].endswith(("\n", "\r")):
+        lines[-1] += newline
+    headers = [i for i, line in enumerate(lines) if line.strip().startswith("[")]
+    start = next((i for i in headers if lines[i].strip() == "[hub]"), None)
+    if start is None:
+        gap = [newline] if lines else []
+        added = [f"{key} = {value}{newline}" for key, value in values.items()]
+        return "".join(lines + gap + [f"[hub]{newline}"] + added)
+    end = next((i for i in headers if i > start), len(lines))
+    missing = dict(values)
+    for index in range(start + 1, end):
+        match = re.match(r"(ip_address|token)\s*[=:]", lines[index], re.IGNORECASE)
+        if match and match[1].lower() in missing:
+            key = match[1].lower()
+            lines[index] = f"{key} = {missing.pop(key)}{newline}"
+    lines[start + 1 : start + 1] = [
+        f"{key} = {value}{newline}" for key, value in missing.items()
+    ]
+    return "".join(lines)
+
+
+def save_hub_credentials(path: Path, ip_address: str, token: str) -> None:
+    """Store the hub's IP and token in `path`, keeping the rest of the file (t-103).
+
+    Creates the file or the `[hub]` section if missing, and replaces the file in
+    one step. Raises `OSError`, `UnicodeError`, `configparser.Error` or
+    `ValueError`, leaving the file as it was, when it cannot be edited safely.
+    """
+    text = ""
+    if path.exists():
+        text = path.read_bytes().decode("utf-8-sig")
+    values = {"ip_address": ip_address, "token": token}
+    expected = _read_sections(text)
+    expected.setdefault("hub", {}).update(values)
+    updated = _set_hub_keys(text, values)
+    # An unusual layout must not end up as a different configuration.
+    if _read_sections(updated) != expected:
+        raise ValueError("the file's layout is not supported")
+
+    handle, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as file:
+            file.write(updated.encode("utf-8"))
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
 
 
 def ui_settings() -> QSettings:

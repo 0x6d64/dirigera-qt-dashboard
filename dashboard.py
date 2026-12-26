@@ -50,6 +50,7 @@ from settings import (
     EnergySettings,
     parse_discovery_settings,
     parse_energy_settings,
+    save_hub_credentials,
     ui_settings,
 )
 from widgets.card import DeviceCard, control_shape, device_sort_key
@@ -291,6 +292,9 @@ class DirigeraDashboard(QMainWindow):
         self._summary_text = ""
         self._status_is_failure = False
         self._scenes_failed = False  # the last fetch had no scenes (t-105)
+        # What to save once the running connect attempt succeeds (t-103).
+        self._credentials_to_save: Optional[Tuple[str, str]] = None
+        self._save_problem = ""
         # True while the running fetch was started by the timer, not the user.
         self._poll_interval = POLL_INTERVAL_S
         self.refresh_timer = QTimer(self)
@@ -816,6 +820,8 @@ class DirigeraDashboard(QMainWindow):
             self.connection_block.set_message("Enter a valid IP address", "danger")
             return
         self.connection_block.set_message("")
+        remember = self.connection_block.remember_box.isChecked()
+        self._credentials_to_save = (ip_address, token) if remember else None
 
         # State 2 of design-doc.md §3.1: the form is disabled and the chip
         # reports progress while the credentials are verified.
@@ -837,12 +843,28 @@ class DirigeraDashboard(QMainWindow):
         self._hub_ip = ip_address
         self.status_chip.set_status(f"Hub online · {ip_address}", "ok")
         self.set_status_text(f"Connected to hub at {ip_address}", "ok")
+        self._save_credentials()
         self.refresh_button.setEnabled(True)
         self.show_views()
         self._show_skeleton()
         self.refresh_devices()
         self.refresh_timer.start()
         self._start_events()
+
+    def _save_credentials(self) -> None:
+        """Save the verified credentials if the user asked for it (req-28)."""
+        credentials, self._credentials_to_save = self._credentials_to_save, None
+        self._save_problem = ""
+        if credentials is None:
+            return
+        try:
+            save_hub_credentials(CONFIG_PATH, *credentials)
+        except (OSError, UnicodeError, configparser.Error, ValueError) as error:
+            # A parser message can quote the file's lines, the token included.
+            reason = type(error).__name__
+            log.warning("Saving the hub to config.ini failed: %s", reason)
+            self._save_problem = f"could not save to config.ini ({reason})"
+            self.set_status_text(f"Connected; {self._save_problem}", "danger")
 
     def _show_skeleton(self) -> None:
         """Show placeholder cards until the first fetch arrives (§8.13).
@@ -1284,6 +1306,8 @@ class DirigeraDashboard(QMainWindow):
         )
         if self._scenes_failed:
             text += "; scenes could not be loaded"
+        if self._save_problem:
+            text += f"; {self._save_problem}"
         return text
 
     def _on_automatic_toggled(self, shown: bool) -> None:
