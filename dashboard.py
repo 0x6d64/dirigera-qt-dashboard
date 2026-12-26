@@ -305,6 +305,13 @@ class DirigeraDashboard(QMainWindow):
         self._adaptive_refresh_timer.timeout.connect(self._request_background_refresh)
         # Set when a scene refresh came due while a fetch was already running.
         self._refresh_pending = False
+        # A fetch that overlaps a command may hold the state from before it, so
+        # its result is dropped and fetched again (t-106).
+        self._commands_running = 0
+        self._commands_finished = 0
+        self._fetch_mark = 0  # `_commands_finished` when the fetch started
+        self._refetch_after_commands = False
+        self._profiles_owed = False  # a dropped fetch asked for profiles
         # Single-shot: the first event of a burst starts it (t-16).
         self._event_timer = QTimer(self)
         self._event_timer.setSingleShot(True)
@@ -920,8 +927,11 @@ class DirigeraDashboard(QMainWindow):
         self.refresh_button.setText("Refreshing…")
         self.refresh_button.setEnabled(False)
 
+        with_profiles = with_profiles or self._profiles_owed
+        self._profiles_owed = False
+        self._fetch_mark = self._commands_finished
         worker = RefreshWorker(hub, self, with_profiles=with_profiles)
-        worker.refreshed.connect(self._on_refreshed)
+        worker.refreshed.connect(self._on_fetched)
         worker.failed.connect(self._on_refresh_failed)
         worker.finished.connect(self._on_refresh_worker_done)
         self._refresh_worker = worker
@@ -1043,6 +1053,35 @@ class DirigeraDashboard(QMainWindow):
             for s in scenes
         ]
         return (tuple(device_part), tuple(scene_part), tuple(profile_options(profiles)))
+
+    def _on_fetched(
+        self,
+        devices: List[Any],
+        scenes: Optional[List[Scene]],
+        profiles: Optional[List[Any]],
+    ) -> None:
+        """Apply the running fetch, unless a command overlapped it (t-106)."""
+        overlapped = (
+            self._commands_running > 0 or self._commands_finished != self._fetch_mark
+        )
+        if not overlapped:
+            self._on_refreshed(devices, scenes, profiles)
+            return
+        worker = self._refresh_worker
+        if worker is not None and worker.with_profiles:
+            self._profiles_owed = True
+        if self._commands_running:
+            self._refetch_after_commands = True
+        else:
+            self._request_background_refresh()
+
+    def _command_ended(self) -> None:
+        """Count a finished command; fetch again if one spoiled a fetch."""
+        self._commands_running -= 1
+        self._commands_finished += 1
+        if not self._commands_running and self._refetch_after_commands:
+            self._refetch_after_commands = False
+            self._request_background_refresh()
 
     def _on_refreshed(
         self,
@@ -1383,6 +1422,7 @@ class DirigeraDashboard(QMainWindow):
         worker.succeeded.connect(self._on_command_done)
         worker.failed.connect(self._on_command_failed)
         self._command_workers.append(worker)
+        self._commands_running += 1
         worker.start()
         return worker
 
@@ -1414,6 +1454,7 @@ class DirigeraDashboard(QMainWindow):
         if not _is_deleted(card):
             card.set_pending(False)
             card.sync_from_device()
+        self._command_ended()
 
     def _on_command_failed(
         self, card: CommandTarget, action: str, message: str
@@ -1424,6 +1465,7 @@ class DirigeraDashboard(QMainWindow):
             card.set_pending(False)
             card.sync_from_device()
             card.show_error(f"Couldn't {action}: {message}")
+        self._command_ended()
 
     def toggle_device_power(self, card: DeviceCard, turn_on: bool) -> None:
         """Switch a light or outlet on or off."""

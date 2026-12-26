@@ -201,7 +201,7 @@ class RefreshWorker(QThread):
     ) -> None:
         super().__init__(parent)
         self._hub = hub
-        self._with_profiles = with_profiles
+        self.with_profiles = with_profiles
 
     def run(self) -> None:
         """Fetch both collections and emit them together, or the error text.
@@ -221,7 +221,7 @@ class RefreshWorker(QThread):
         except Exception:  # as above
             log.exception("Fetching scenes failed")
         profiles: Optional[List[Any]] = None
-        if self._with_profiles:
+        if self.with_profiles:
             # A failed profile fetch never fails the refresh (req-2).
             try:
                 profiles = list(self._hub.get_adaptive_profiles())

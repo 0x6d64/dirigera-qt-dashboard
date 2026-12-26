@@ -476,3 +476,48 @@ def test_failing_scenes_keep_the_devices(
     wait_until(lambda: window._refresh_worker is None and bool(window._device_cards))
     assert list(window._device_cards) == ["l1"]
     assert "scenes could not be loaded" in window.status_label.text()
+
+
+@pytest.mark.parametrize("command_ends_first", [True, False])
+def test_a_fetch_that_overlaps_a_command_is_fetched_again(
+    window: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    wait_until: Callable[..., None],
+    command_ends_first: bool,
+) -> None:
+    hub = StubHub(devices=[make_device("light", "l1", "Lamp", is_on=False)])
+    window.hub = hub
+    window.refresh_devices()
+    wait_until(lambda: window._refresh_worker is None and bool(window._device_cards))
+    card = window._device_cards["l1"]
+
+    fetch_gate, command_gate = threading.Event(), threading.Event()
+    fetches: list[int] = []
+
+    def old_then_new() -> list[Any]:
+        fetches.append(1)
+        if len(fetches) == 1:
+            fetch_gate.wait(5)
+            return [make_device("light", "l1", "Lamp", is_on=False)]
+        return [make_device("light", "l1", "Lamp", is_on=True)]
+
+    monkeypatch.setattr(hub, "get_all_devices", old_then_new)
+    window.refresh_devices()
+
+    def switch_on() -> None:
+        command_gate.wait(5)
+        card.device.attributes.is_on = True
+
+    window.run_device_command(card, switch_on, "switch on")
+    if command_ends_first:
+        command_gate.set()
+        wait_until(lambda: not window._commands_running)
+        fetch_gate.set()
+    else:
+        fetch_gate.set()
+        wait_until(lambda: window._refresh_worker is None)
+        assert card.is_pending
+        command_gate.set()
+    wait_until(lambda: len(fetches) == 2 and window._refresh_worker is None)
+    assert not window._commands_running
+    assert card.switch.isChecked()

@@ -57,7 +57,7 @@ requirements and this plan.
 2. The status line says that the scenes could not be loaded.
 3. Test: scenes raise on the first load, device cards still appear.
 
-#### Commit 3 — "ignore fetches that overlap a command" (t-106)
+#### Commit 3 — "ignore fetches that overlap a command" (t-106) ✓ executed 2026-12-26
 1. Count finished commands; each refresh remembers the count at its start.
 2. Discard a result if a command finished since then, or one is still running,
    and fetch again: at once if none is running, else when the last one ends.
