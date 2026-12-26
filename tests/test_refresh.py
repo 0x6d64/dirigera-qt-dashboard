@@ -460,3 +460,19 @@ def test_pending_card_is_not_rebuilt_until_the_command_ends(
     rebuilt = _cards(connected)["l1"]
     assert rebuilt is not card
     assert hasattr(rebuilt, "temperature_slider")
+
+
+def test_failing_scenes_keep_the_devices(
+    window: Any, monkeypatch: pytest.MonkeyPatch, wait_until: Callable[..., None]
+) -> None:
+    hub = StubHub(devices=[make_device("light", "l1", "Lamp", is_on=True)])
+
+    def broken() -> list[Any]:
+        raise ValueError("unknown scene icon")
+
+    monkeypatch.setattr(hub, "get_scenes", broken)
+    window.hub = hub
+    window.refresh_devices()
+    wait_until(lambda: window._refresh_worker is None and bool(window._device_cards))
+    assert list(window._device_cards) == ["l1"]
+    assert "scenes could not be loaded" in window.status_label.text()

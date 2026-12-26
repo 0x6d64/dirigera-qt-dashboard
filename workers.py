@@ -188,8 +188,9 @@ class RefreshWorker(QThread):
     downloads all of `/home`, so only connect, manual and timer refreshes ask.
     """
 
-    # devices, scenes, adaptive profiles (a list, or None when not fetched)
-    refreshed = pyqtSignal(list, list, object)  # type: ignore[call-arg]
+    # devices; scenes (None when their fetch failed); adaptive profiles (None
+    # when not fetched)
+    refreshed = pyqtSignal(list, object, object)  # type: ignore[call-arg]
     failed = pyqtSignal(str)  # type: ignore[call-arg]
 
     def __init__(
@@ -203,14 +204,22 @@ class RefreshWorker(QThread):
         self._with_profiles = with_profiles
 
     def run(self) -> None:
-        """Fetch both collections and emit them together, or the error text."""
+        """Fetch both collections and emit them together, or the error text.
+
+        Only the devices are essential: one scene the library cannot read must
+        not hide them (t-105).
+        """
         try:
             devices = self._hub.get_all_devices()
-            scenes = self._hub.get_scenes()
         except Exception as e:  # thread boundary: an escape would be lost
             log.exception("Refreshing from the hub failed")
             self.failed.emit(str(e))
             return
+        scenes: Optional[List[Any]] = None
+        try:
+            scenes = self._hub.get_scenes()
+        except Exception:  # as above
+            log.exception("Fetching scenes failed")
         profiles: Optional[List[Any]] = None
         if self._with_profiles:
             # A failed profile fetch never fails the refresh (req-2).

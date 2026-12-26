@@ -51,7 +51,7 @@ requirements and this plan.
    arrives (block its signals) still ends the close; a command or scene during
    a pending close starts no worker.
 
-#### Commit 2 — "keep devices when scenes fail to load" (t-105)
+#### Commit 2 — "keep devices when scenes fail to load" (t-105) ✓ executed 2026-12-26
 1. `RefreshWorker` fetches scenes in their own `try` and emits `None` on
    failure, as it does for profiles; the dashboard keeps the earlier scenes.
 2. The status line says that the scenes could not be loaded.

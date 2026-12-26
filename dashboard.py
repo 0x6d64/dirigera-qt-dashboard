@@ -290,6 +290,7 @@ class DirigeraDashboard(QMainWindow):
         self.skeleton: Optional[CardGrid] = None
         self._summary_text = ""
         self._status_is_failure = False
+        self._scenes_failed = False  # the last fetch had no scenes (t-105)
         # True while the running fetch was started by the timer, not the user.
         self._poll_interval = POLL_INTERVAL_S
         self.refresh_timer = QTimer(self)
@@ -1046,7 +1047,7 @@ class DirigeraDashboard(QMainWindow):
     def _on_refreshed(
         self,
         devices: List[Any],
-        scenes: List[Scene],
+        scenes: Optional[List[Scene]],
         profiles: Optional[List[Any]] = None,
     ) -> None:
         """Bring the views up to date with a successful fetch (t-19).
@@ -1056,8 +1057,12 @@ class DirigeraDashboard(QMainWindow):
         vanished ids remove them. Devices the hub marks hidden are left out
         everywhere: cards, energy view and the status counts (t-89). `profiles`
         is `None` when this fetch did not ask for them or failed: the earlier
-        list stays (t-15).
+        list stays (t-15). `scenes` is `None` when their fetch failed: the
+        earlier scenes stay and the status line says so (t-105).
         """
+        self._scenes_failed = scenes is None
+        if scenes is None:
+            scenes = self.scenes
         if profiles is not None:
             self.adaptive_profiles = profiles
         devices = [device for device in devices if not is_hidden_device(device)]
@@ -1068,7 +1073,10 @@ class DirigeraDashboard(QMainWindow):
         if self._hub_ip:
             self.status_chip.set_status(f"Hub online · {self._hub_ip}", "ok")
 
-        signature = self._data_signature(devices, scenes, self.adaptive_profiles)
+        signature = (
+            self._data_signature(devices, scenes, self.adaptive_profiles),
+            self._scenes_failed,
+        )
         if signature == self._signature:
             # Nothing changed: leave the widget tree and caption alone, except
             # for undoing an earlier failure message and ageing "Last seen".
@@ -1228,10 +1236,13 @@ class DirigeraDashboard(QMainWindow):
     def _summary(self) -> str:
         """The status line counts: devices, rooms and the scenes on screen."""
         scenes = len(self._visible_scenes(self.scenes))
-        return (
+        text = (
             f"Found {len(self.devices)} devices in {len(self._room_sections)} rooms "
             f"and {scenes} scenes"
         )
+        if self._scenes_failed:
+            text += "; scenes could not be loaded"
+        return text
 
     def _on_automatic_toggled(self, shown: bool) -> None:
         """Show or hide automatic scenes and remember the choice (t-90).
