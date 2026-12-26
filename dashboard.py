@@ -165,6 +165,20 @@ def _scroll_value(area: QScrollArea) -> int:
     return bar.value() if bar is not None else 0
 
 
+def _read_problem(error: Exception) -> str:
+    """Describe why config.ini was unreadable, without quoting its lines.
+
+    A parser message repeats the offending line, which may hold the token.
+    """
+    if not isinstance(error, configparser.Error):
+        return str(error)
+    line = getattr(error, "lineno", None)
+    if line is None and isinstance(error, configparser.ParsingError):
+        line = error.errors[0][0] if error.errors else None
+    where = f" at line {line}" if line is not None else ""
+    return f"{type(error).__name__}{where}"
+
+
 def scan_scope_text(networks: List[str]) -> str:
     """Progress text naming what a scan covers."""
     if not networks:
@@ -274,6 +288,9 @@ class DirigeraDashboard(QMainWindow):
         self._event_gap = False
         # Set while a close waits for running workers (see closeEvent).
         self._close_pending = False
+        # Set by every close, deferred or not: nothing new starts after it, also
+        # not from a signal that was already queued.
+        self._closing = False
         # Polls instead of waiting for `finished`: a worker that ends while the
         # close is being set up would never deliver it (t-104).
         self._close_timer = QTimer(self)
@@ -350,7 +367,9 @@ class DirigeraDashboard(QMainWindow):
             with open(CONFIG_PATH, encoding="utf-8-sig") as file:
                 config.read_file(file)
         except (configparser.Error, OSError, UnicodeDecodeError) as error:
-            self.set_status_text(f"Could not read config.ini: {error}", "danger")
+            self.set_status_text(
+                f"Could not read config.ini: {_read_problem(error)}", "danger"
+            )
             return False
         ignored: List[str] = []
         if "discovery" in config:
@@ -848,6 +867,8 @@ class DirigeraDashboard(QMainWindow):
 
     def _on_connected(self, hub: Hub, ip_address: str) -> None:
         """Adopt the verified hub and load its data."""
+        if self._closing:
+            return  # closed while connecting: start no listener or timer
         self._stop_events()  # a listener of an earlier hub must not outlive it
         self.hub = hub
         self._hub_ip = ip_address
@@ -951,7 +972,7 @@ class DirigeraDashboard(QMainWindow):
         and timer refreshes fetch them, not the event-driven ones (t-15).
         """
         hub = self.hub
-        if hub is None or self._close_pending:
+        if hub is None or self._closing:
             return  # a pending close waits for workers; it starts no new ones
         if self._refresh_worker is not None:
             return  # one fetch at a time
@@ -974,7 +995,7 @@ class DirigeraDashboard(QMainWindow):
     def _start_events(self) -> None:
         """Listen for hub events; they only prompt a refresh (t-16)."""
         hub = self.hub
-        if hub is None:
+        if hub is None or self._closing:
             return
         worker = EventWorker(hub, self)
         worker.opened.connect(self._on_events_opened)
@@ -1029,7 +1050,7 @@ class DirigeraDashboard(QMainWindow):
             return
         if (
             self.hub is None
-            or self._close_pending
+            or self._closing
             or self.isMinimized()
             or self._event_timer.isActive()
         ):
@@ -1038,7 +1059,7 @@ class DirigeraDashboard(QMainWindow):
 
     def _request_background_refresh(self) -> None:
         """Refresh in the background now, or once the running fetch ends."""
-        if self.hub is None or self._close_pending:
+        if self.hub is None or self._closing:
             return
         if self._refresh_worker is not None:
             self._refresh_pending = True
@@ -1053,6 +1074,7 @@ class DirigeraDashboard(QMainWindow):
             event is not None
             and event.type() == QEvent.Type.WindowStateChange
             and self.hub is not None
+            and not self._closing
         ):
             if self.isMinimized():
                 self.refresh_timer.stop()
@@ -1450,7 +1472,7 @@ class DirigeraDashboard(QMainWindow):
         Nothing is sent once a close is pending: a late slider commit must not
         start a worker while the window waits for the others.
         """
-        if self._close_pending:
+        if self._closing:
             return None
         if card.is_pending:
             card.sync_from_device()
@@ -1593,7 +1615,7 @@ class DirigeraDashboard(QMainWindow):
 
     def _schedule_adaptive_refresh(self, _card: object = None) -> None:
         """(Re)start the delayed refresh that shows what the hub applied."""
-        if self._close_pending:
+        if self._closing:
             return
         self._adaptive_refresh_timer.start(ADAPTIVE_REFRESH_DELAY_MS)
 
@@ -1639,7 +1661,7 @@ class DirigeraDashboard(QMainWindow):
         Feedback stays inline in the tile: the design forbids a modal dialog
         for scene activation (§8.10.3).
         """
-        if self._close_pending:
+        if self._closing:
             return
         tile.set_busy(True)
 
@@ -1656,7 +1678,7 @@ class DirigeraDashboard(QMainWindow):
         if tile is not None:
             tile.show_activated()
         # Restarting coalesces quick activations into one fetch.
-        if self._close_pending:
+        if self._closing:
             return
         self._scene_refresh_timer.start(SCENE_REFRESH_DELAY_MS)
 
@@ -1721,6 +1743,7 @@ class DirigeraDashboard(QMainWindow):
         while any worker runs, the window only hides; the close completes,
         and the application quits, once the last worker has finished.
         """
+        self._closing = True
         self.refresh_timer.stop()
         self._auto_connect_timer.stop()
         self._scene_refresh_timer.stop()

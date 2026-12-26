@@ -503,6 +503,7 @@ def test_a_fetch_that_overlaps_a_command_is_fetched_again(
         return [make_device("light", "l1", "Lamp", is_on=True)]
 
     monkeypatch.setattr(hub, "get_all_devices", old_then_new)
+    profile_calls = hub.profile_calls
     window.refresh_devices()
 
     def switch_on() -> None:
@@ -522,6 +523,7 @@ def test_a_fetch_that_overlaps_a_command_is_fetched_again(
     wait_until(lambda: len(fetches) == 2 and window._refresh_worker is None)
     assert not window._commands_running
     assert card.switch.isChecked()
+    assert hub.profile_calls == profile_calls + 2  # the repeat asks again
 
 
 def test_finished_workers_are_deleted(

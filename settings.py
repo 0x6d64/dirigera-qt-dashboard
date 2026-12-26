@@ -129,12 +129,17 @@ def _read_sections(text: str) -> dict[str, dict[str, str]]:
 
 def _set_hub_keys(text: str, values: Mapping[str, str]) -> str:
     """`text` with the `[hub]` keys set; every other line stays as it is."""
+
+    def header(line: str) -> Optional[str]:
+        match = re.match(r"\[(.+)\]", line.strip())  # as `ConfigParser` reads it
+        return match[1] if match else None
+
     newline = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines(keepends=True)
     if lines and not lines[-1].endswith(("\n", "\r")):
         lines[-1] += newline
-    headers = [i for i, line in enumerate(lines) if line.strip().startswith("[")]
-    start = next((i for i in headers if lines[i].strip() == "[hub]"), None)
+    headers = [i for i, line in enumerate(lines) if header(line) is not None]
+    start = next((i for i in headers if header(lines[i]) == "hub"), None)
     if start is None:
         gap = [newline] if lines else []
         added = [f"{key} = {value}{newline}" for key, value in values.items()]
@@ -142,10 +147,10 @@ def _set_hub_keys(text: str, values: Mapping[str, str]) -> str:
     end = next((i for i in headers if i > start), len(lines))
     missing = dict(values)
     for index in range(start + 1, end):
-        match = re.match(r"(ip_address|token)\s*[=:]", lines[index], re.IGNORECASE)
-        if match and match[1].lower() in missing:
-            key = match[1].lower()
-            lines[index] = f"{key} = {missing.pop(key)}{newline}"
+        match = re.match(r"(\s*)(ip_address|token)\s*[=:]", lines[index], re.IGNORECASE)
+        if match and match[2].lower() in missing:
+            key = match[2].lower()
+            lines[index] = f"{match[1]}{key} = {missing.pop(key)}{newline}"
     lines[start + 1 : start + 1] = [
         f"{key} = {value}{newline}" for key, value in missing.items()
     ]
@@ -164,13 +169,20 @@ def save_hub_credentials(path: Path, ip_address: str, token: str) -> None:
         text = path.read_bytes().decode("utf-8-sig")
     values = {"ip_address": ip_address, "token": token}
     expected = _read_sections(text)
-    expected.setdefault("hub", {}).update(values)
+    hub = expected.setdefault("hub", {})
+    if all(hub.get(key) == value for key, value in values.items()):
+        return  # already saved: leave the file alone
+    hub.update(values)
     updated = _set_hub_keys(text, values)
     # An unusual layout must not end up as a different configuration.
     if _read_sections(updated) != expected:
         raise ValueError("the file's layout is not supported")
 
-    handle, temporary = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    # The name is covered by .gitignore: a killed process must not leave a
+    # file with the token that git would pick up.
+    handle, temporary = tempfile.mkstemp(
+        dir=path.parent, prefix=f"{path.name}.", suffix=".tmp"
+    )
     try:
         with os.fdopen(handle, "wb") as file:
             file.write(updated.encode("utf-8"))

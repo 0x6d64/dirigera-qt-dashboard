@@ -191,6 +191,7 @@ class RefreshWorker(QThread):
     # devices; scenes (None when their fetch failed); adaptive profiles (None
     # when not fetched)
     refreshed = pyqtSignal(list, object, object)  # type: ignore[call-arg]
+    _scenes_broken = False  # one traceback per outage, not one per fetch
     failed = pyqtSignal(str)  # type: ignore[call-arg]
 
     def __init__(
@@ -218,8 +219,12 @@ class RefreshWorker(QThread):
         scenes: Optional[List[Any]] = None
         try:
             scenes = self._hub.get_scenes()
-        except Exception:  # as above
-            log.exception("Fetching scenes failed")
+        except Exception as e:  # as above
+            if RefreshWorker._scenes_broken:
+                log.warning("Fetching scenes still fails: %s", type(e).__name__)
+            else:
+                log.exception("Fetching scenes failed")
+        RefreshWorker._scenes_broken = scenes is None
         profiles: Optional[List[Any]] = None
         if self.with_profiles:
             # A failed profile fetch never fails the refresh (req-2).

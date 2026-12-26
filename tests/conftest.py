@@ -296,5 +296,6 @@ def window(
         time.sleep(0.005)
     qapp.processEvents()
     win._close_pending = False
+    win._closing = False
     win.hide()
     win.deleteLater()

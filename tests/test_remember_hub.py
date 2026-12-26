@@ -114,3 +114,27 @@ def test_a_save_problem_is_reported_without_the_token(
     assert window.hub is not None
     assert "could not save to config.ini" in window.status_label.text()
     assert "secret" not in window.status_label.text() + caplog.text
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "[hub]\n  ip_address = 10.0.0.2\n  token = tok\n",
+        "[hub] # mine\nip_address=10.0.0.2\ntoken: tok\n",
+    ],
+)
+def test_unchanged_values_leave_the_file_alone(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "config.ini"
+    path.write_bytes(content.encode())
+    save_hub_credentials(path, "10.0.0.2", "tok")
+    assert path.read_bytes() == content.encode()
+    save_hub_credentials(path, "10.0.0.3", "new")
+    assert _hub_section(path) == {"ip_address": "10.0.0.3", "token": "new"}
+
+
+def test_an_unreadable_file_is_reported_without_its_lines(window: Any) -> None:
+    dashboard.CONFIG_PATH.write_text("token = secret\n", encoding="utf-8")
+    window.load_config()
+    text = window.status_label.text()
+    assert "line 1" in text
+    assert "secret" not in text

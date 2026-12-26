@@ -152,3 +152,38 @@ def test_nothing_is_sent_while_a_close_is_pending(
     release.set()
     wait_until(lambda: bool(quits))
     assert sent == []
+
+
+@pytest.mark.parametrize("probe_done", [False, True])
+def test_closing_while_connecting_starts_nothing(
+    window: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    wait_until: Wait,
+    pump: Callable[[int], None],
+    quits: list[bool],
+    probe_done: bool,
+) -> None:
+    gate = threading.Event()
+    stub = StubHub()
+
+    def slow_hub(token: str, ip_address: str) -> StubHub:
+        gate.wait(5)
+        return stub
+
+    monkeypatch.setattr(workers, "Hub", slow_hub)
+    window.connection_block.ip_input.setText("10.0.0.2")
+    window.connection_block.token_input.setText("tok")
+    window.connect_to_hub()
+    if probe_done:  # finished, but its signal is still queued
+        gate.set()
+        window._connect_worker.wait(5000)
+        window.close()
+    else:
+        window.close()
+        gate.set()
+        wait_until(lambda: bool(quits))
+    pump(50)
+    assert window.hub is None
+    assert not window.refresh_timer.isActive()
+    assert not stub.listener_started.is_set()
+    assert window._running_workers() == []

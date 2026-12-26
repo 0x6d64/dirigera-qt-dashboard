@@ -209,3 +209,4 @@ __marimo__/
 token.txt
 *.token
 config.ini
+config.ini.*.tmp

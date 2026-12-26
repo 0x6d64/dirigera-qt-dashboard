@@ -28,8 +28,8 @@ may end with an `> **Executed …**` note listing branch and commit hashes.
 
 ### Plan: review findings and auto-connect (t-102 … t-109)
 
-Status: partly done (commits 1–9; review, merge and the owner's real-hub checks
-open)
+Status: done 2026-12-26; the owner's real-hub checks of closing, saving and
+connecting on start are outstanding
 
 Goal: fix the main findings of the 2026-12-26 review, and connect to a
 remembered hub without a click. One branch, `fix/review-findings`, from
@@ -110,6 +110,13 @@ requirements and this plan.
    `doc/design-doc.md` connection block.
 2. Note the owner's real-hub checks of t-15 and t-16 as done, in `todo.md` and
    the plans that call them outstanding.
+
+#### Commit 10 — "fix the branch review findings" ✓ executed 2026-12-26
+1. A close while connecting starts no listener or timer.
+2. Saving leaves a file that already holds the values alone, and reads headers
+   and indented keys as the parser does; the temporary file is gitignored.
+3. A config.ini read error no longer quotes the file; an ongoing scene failure
+   logs one traceback.
 
 Verification: black, ruff, mypy and pytest after each commit, stubs only. By the
 owner on the real hub before the merge: close several times while "Live"; start
