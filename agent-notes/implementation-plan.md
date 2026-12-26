@@ -79,7 +79,7 @@ requirements and this plan.
    docstring. Add the scene icon to `_data_signature`.
 3. Tests: rename a device and a scene, change a scene icon.
 
-#### Commit 6 — "print the token in plain ascii" (t-109)
+#### Commit 6 — "print the token in plain ascii" (t-109) ✓ executed 2026-12-26
 1. Replace "✓" and "✗" in `generate_token.py` with ASCII text.
 2. Test: run `main()` with stubbed auth calls and a cp1252 output.
 

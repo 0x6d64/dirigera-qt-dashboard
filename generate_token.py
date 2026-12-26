@@ -40,7 +40,7 @@ def main() -> None:
         code = send_challenge(hub_ip, code_verifier)
         input("Press the pairing button on your Dirigera hub, then press ENTER...")
         token = get_token(hub_ip, code, code_verifier)
-        print("✓ Token generated successfully!")
+        print("Token generated successfully!")
         print()
         print("=" * 70)
         print("Your Dirigera Token:")
@@ -49,7 +49,7 @@ def main() -> None:
         print()
         print("Save this token securely. You'll need it to connect to the dashboard.")
     except Exception as e:
-        print(f"✗ Error generating token: {e}")
+        print(f"Error generating token: {e}")
         sys.exit(1)
 
 
