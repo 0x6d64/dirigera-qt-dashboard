@@ -826,6 +826,7 @@ class DirigeraDashboard(QMainWindow):
         worker.connected.connect(self._on_connected)
         worker.failed.connect(self._on_connect_failed)
         worker.finished.connect(self._on_connect_worker_done)
+        worker.finished.connect(worker.deleteLater)
         self._connect_worker = worker
         worker.start()
 
@@ -934,6 +935,7 @@ class DirigeraDashboard(QMainWindow):
         worker.refreshed.connect(self._on_fetched)
         worker.failed.connect(self._on_refresh_failed)
         worker.finished.connect(self._on_refresh_worker_done)
+        worker.finished.connect(worker.deleteLater)
         self._refresh_worker = worker
         worker.start()
 
@@ -942,11 +944,11 @@ class DirigeraDashboard(QMainWindow):
         hub = self.hub
         if hub is None:
             return
-        self._event_workers = [w for w in self._event_workers if w.isRunning()]
         worker = EventWorker(hub, self)
         worker.opened.connect(self._on_events_opened)
         worker.received.connect(self._on_hub_event)
         worker.lost.connect(self._on_events_lost)
+        self._delete_when_finished(worker)
         self._event_worker = worker
         self._event_workers.append(worker)
         worker.start()
@@ -1416,11 +1418,11 @@ class DirigeraDashboard(QMainWindow):
         if card.is_pending:
             card.sync_from_device()
             return None
-        self._command_workers = [w for w in self._command_workers if w.isRunning()]
         card.set_pending(True)
         worker = CommandWorker(card, command, action, self)
         worker.succeeded.connect(self._on_command_done)
         worker.failed.connect(self._on_command_failed)
+        self._delete_when_finished(worker)
         self._command_workers.append(worker)
         self._commands_running += 1
         worker.start()
@@ -1602,12 +1604,12 @@ class DirigeraDashboard(QMainWindow):
         """
         if self._close_pending:
             return
-        self._scene_workers = [w for w in self._scene_workers if w.isRunning()]
         tile.set_busy(True)
 
         worker = SceneTriggerWorker(tile.scene, self)
         worker.triggered.connect(self._on_scene_triggered)
         worker.failed.connect(self._on_scene_failed)
+        self._delete_when_finished(worker)
         self._scene_workers.append(worker)
         worker.start()
 
@@ -1641,6 +1643,25 @@ class DirigeraDashboard(QMainWindow):
             ):
                 return card
         return None
+
+    def _delete_when_finished(self, worker: QThread) -> None:
+        """Forget and delete `worker` once its thread has ended (t-107)."""
+        worker.finished.connect(self._forget_worker)
+        worker.finished.connect(worker.deleteLater)
+
+    def _forget_worker(self) -> None:
+        """Drop every reference to a finished worker before Qt deletes it."""
+        worker = self.sender()
+        if worker is self._event_worker:
+            self._event_worker = None
+        workers: List[List[Any]] = [
+            self._event_workers,
+            self._scene_workers,
+            self._command_workers,
+        ]
+        for held in workers:
+            if worker in held:
+                held.remove(worker)
 
     def _running_workers(self) -> List[QThread]:
         """Return every worker thread that is still running."""

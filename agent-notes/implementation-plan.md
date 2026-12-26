@@ -65,7 +65,7 @@ requirements and this plan.
 3. Test: refresh starts, command succeeds, old result arrives; the card keeps
    the new state and one more fetch follows.
 
-#### Commit 4 — "delete finished worker threads" (t-107)
+#### Commit 4 — "delete finished worker threads" (t-107) ✓ executed 2026-12-26
 1. On `finished`, drop the Python reference (attribute or list entry), then
    `deleteLater`. No later `isRunning()` call may reach a deleted thread.
 2. Covers connect, refresh, event, scene and command workers.

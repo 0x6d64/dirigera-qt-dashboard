@@ -231,7 +231,7 @@ def test_scene_failure_is_inline_not_modal(
     hub.scenes = [StubScene("s1", "Evening", fail=True)]
     _connect(window, wait_until)
     window.trigger_scene(window.scenes_grid.cards()[0])
-    wait_until(lambda: not window._scene_workers[0].isRunning())
+    wait_until(lambda: not window._scene_workers)
     QApplication.processEvents()
     assert dialogs == []
 

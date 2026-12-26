@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from conftest import StubHub, StubScene, make_device
+from PyQt6.QtCore import QThread
 
 import dashboard
 import workers
@@ -521,3 +522,17 @@ def test_a_fetch_that_overlaps_a_command_is_fetched_again(
     wait_until(lambda: len(fetches) == 2 and window._refresh_worker is None)
     assert not window._commands_running
     assert card.switch.isChecked()
+
+
+def test_finished_workers_are_deleted(
+    window: Any, wait_until: Callable[..., None]
+) -> None:
+    window.hub = StubHub(devices=[make_device("light", "l1", "Lamp", is_on=False)])
+    window.refresh_devices()
+    wait_until(lambda: window._refresh_worker is None and bool(window._device_cards))
+    card = window._device_cards["l1"]
+    for _ in range(5):
+        window.refresh_devices()
+        window.run_device_command(card, lambda: None, "nothing")
+        wait_until(lambda: not window.findChildren(QThread))
+    assert window._command_workers == []
