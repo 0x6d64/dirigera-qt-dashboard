@@ -96,7 +96,7 @@ requirements and this plan.
 5. Tests: new file, existing comments and sections, a `%` in the token, failed
    connect writes nothing, unticked writes nothing, malformed file untouched.
 
-#### Commit 8 — "connect on start with saved credentials" (t-102)
+#### Commit 8 — "connect on start with saved credentials" (t-102) ✓ executed 2026-12-26
 1. After `load_config`, if both IP and token came from the file, call
    `connect_to_hub` from the event loop (single-shot timer).
 2. A failure leaves the filled form with the usual error message.

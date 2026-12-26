@@ -295,6 +295,11 @@ class DirigeraDashboard(QMainWindow):
         # What to save once the running connect attempt succeeds (t-103).
         self._credentials_to_save: Optional[Tuple[str, str]] = None
         self._save_problem = ""
+        self._config_problem = ""  # invalid settings, kept in the status line
+        # Connects with saved credentials once the event loop runs (req-27).
+        self._auto_connect_timer = QTimer(self)
+        self._auto_connect_timer.setSingleShot(True)
+        self._auto_connect_timer.timeout.connect(self.connect_to_hub)
         # True while the running fetch was started by the timer, not the user.
         self._poll_interval = POLL_INTERVAL_S
         self.refresh_timer = QTimer(self)
@@ -321,10 +326,13 @@ class DirigeraDashboard(QMainWindow):
         self._event_timer.setSingleShot(True)
         self._event_timer.timeout.connect(self._request_background_refresh)
         self.init_ui()
-        self.load_config()
+        if self.load_config():
+            self._auto_connect_timer.start(0)
 
-    def load_config(self) -> None:
+    def load_config(self) -> bool:
         """Load saved credentials from config.ini next to dashboard.py.
+
+        Returns True when the file held both the IP address and a token.
 
         A missing file is normal. An unreadable or malformed one is reported
         in the status caption and leaves the fields empty.
@@ -335,7 +343,7 @@ class DirigeraDashboard(QMainWindow):
             self.energy_settings.price_per_kwh, self.energy_settings.currency
         )
         if not CONFIG_PATH.exists():
-            return
+            return False
         # No interpolation: a "%" in a token must stay literal.
         config = configparser.ConfigParser(interpolation=None)
         try:
@@ -343,7 +351,7 @@ class DirigeraDashboard(QMainWindow):
                 config.read_file(file)
         except (configparser.Error, OSError, UnicodeDecodeError) as error:
             self.set_status_text(f"Could not read config.ini: {error}", "danger")
-            return
+            return False
         ignored: List[str] = []
         if "discovery" in config:
             self.discovery_settings, problems = parse_discovery_settings(
@@ -357,20 +365,21 @@ class DirigeraDashboard(QMainWindow):
             )
             ignored += [f"[energy] {p}" for p in problems]
         if ignored:
-            self.set_status_text(
+            self._config_problem = (
                 "Ignored invalid settings in config.ini ("
                 + "; ".join(ignored)
-                + "); using defaults",
-                "danger",
+                + "); using defaults"
             )
+            self.set_status_text(self._config_problem, "danger")
         if "hub" not in config:
-            return
+            return False
         hub = config["hub"]
         if "ip_address" in hub:
             self.connection_block.ip_input.setText(hub["ip_address"])
         token = hub.get("token", "")
         if token and token != "YOUR_TOKEN_HERE":
             self.connection_block.token_input.setText(token)
+        return all(self.connection_block.credentials())
 
     def init_ui(self) -> None:
         self.setWindowTitle("Dirigera Dashboard")
@@ -804,6 +813,7 @@ class DirigeraDashboard(QMainWindow):
 
     def connect_to_hub(self) -> None:
         """Verify the entered credentials in a background thread (t-17)."""
+        self._auto_connect_timer.stop()  # a click came first
         if self._connect_worker is not None:
             return  # a probe is already in flight
 
@@ -1308,6 +1318,8 @@ class DirigeraDashboard(QMainWindow):
             text += "; scenes could not be loaded"
         if self._save_problem:
             text += f"; {self._save_problem}"
+        if self._config_problem:
+            text += f". {self._config_problem}"
         return text
 
     def _on_automatic_toggled(self, shown: bool) -> None:
@@ -1710,6 +1722,7 @@ class DirigeraDashboard(QMainWindow):
         and the application quits, once the last worker has finished.
         """
         self.refresh_timer.stop()
+        self._auto_connect_timer.stop()
         self._scene_refresh_timer.stop()
         self._adaptive_refresh_timer.stop()
         self._event_timer.stop()
