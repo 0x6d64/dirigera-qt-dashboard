@@ -29,8 +29,8 @@ take the next free number (see `AGENTS.md`).
 - [x] **t-11 [A·S]** Fix `generate_token.py`: `dirigera.create_token()` does not exist (also not in 1.2.x) *(generate_token.py:32)*. Use the `dirigera.hub.auth` flow (`send_challenge` + `get_token`) or call the library's `generate-token` console script. Update README usage accordingly.
 - [x] **t-12 [C·S]** Add blind up/down/stop controls using the new `BlindsStateEnum` / `Blind.set_state()`. *(superseded by t-45 for the card design; implemented there, capability guard fixed and verified offscreen)*
 - [x] **t-14 [C·M]** Add light color temperature / color controls (`set_color_temperature`, `set_light_color`). *(control logic; visual polish in t-42 and t-45)*
-- [x] **t-15 [C·L]** Expose adaptive light profiles via `hub.get_adaptive_profiles()` and `activate_adaptive_profile()`. *(done on `feat/adaptive-profiles`: a picker on each light card and a delayed refresh show what the hub applied; "Off" as a command followed in t-95; real-hub check outstanding)*
-- [x] **t-16 [C·L]** Replace manual Refresh with live updates using `Hub.create_event_listener()` (websocket). *(done on `feat/live-events`: events prompt one coalesced refresh, the poll is the fallback; real-hub check outstanding, see the plan)*
+- [x] **t-15 [C·L]** Expose adaptive light profiles via `hub.get_adaptive_profiles()` and `activate_adaptive_profile()`. *(done on `feat/adaptive-profiles`: a picker on each light card and a delayed refresh show what the hub applied; "Off" as a command followed in t-95; checked on the real hub by the owner, 2026-12-26)*
+- [x] **t-16 [C·L]** Replace manual Refresh with live updates using `Hub.create_event_listener()` (websocket). *(done on `feat/live-events`: events prompt one coalesced refresh, the poll is the fallback; checked on the real hub by the owner, 2026-12-26)*
 
 ## UI responsiveness
 

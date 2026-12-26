@@ -111,14 +111,19 @@ window. The shortcuts hold absolute paths, so create them again after moving the
 repository.
 
 Enter the hub IP and token, then click **Connect**. To fill in the IP
-automatically, click **Discover**.
+automatically, click **Discover**. With "Remember this hub" ticked (the
+default), a successful connect saves both, and the next start connects by
+itself.
 
 ### Saved credentials (optional)
 
-Copy `config.ini.example` to `config.ini` in the project folder, next to
-`dashboard.py`, and fill in the hub IP and token. The app reads it from there
-whatever directory you start it from, and pre-fills the connection fields.
-`config.ini` is gitignored; keep it that way.
+The app keeps the hub IP and token in `config.ini` in the project folder, next
+to `dashboard.py`, and reads it from there whatever directory you start it
+from. "Remember this hub" writes it for you, changing only those two values; you
+can also copy `config.ini.example` and fill it in. When both are there, the app
+connects on start. Unticking the box saves nothing but does not delete values
+saved earlier. The token is stored in plain text. `config.ini` is gitignored;
+keep it that way.
 
 ### Hub discovery
 

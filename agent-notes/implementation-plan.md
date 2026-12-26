@@ -28,7 +28,8 @@ may end with an `> **Executed …**` note listing branch and commit hashes.
 
 ### Plan: review findings and auto-connect (t-102 … t-109)
 
-Status: open
+Status: partly done (commits 1–9; review, merge and the owner's real-hub checks
+open)
 
 Goal: fix the main findings of the 2026-12-26 review, and connect to a
 remembered hub without a click. One branch, `fix/review-findings`, from
@@ -104,7 +105,7 @@ requirements and this plan.
    test that writes credentials to `config.ini` must stub `workers.Hub`, so
    none contacts a real address.
 
-#### Commit 9 — "record auto-connect and real-hub results"
+#### Commit 9 — "record auto-connect and real-hub results" ✓ executed 2026-12-26
 1. README (saved credentials, connecting), `config.ini.example` comment,
    `doc/design-doc.md` connection block.
 2. Note the owner's real-hub checks of t-15 and t-16 as done, in `todo.md` and
@@ -177,6 +178,8 @@ Verification: grep the docs for the old wording; gates.
 > (the owner adds them).
 
 ### Plan: adaptive light profiles (t-15)
+
+The owner reported the real-hub check of t-15 as done on 2026-12-26.
 
 Status: done 2026-11-22 (picker and activation on `feat/adaptive-profiles`; "Off" command on `feat/adaptive-off`)
 
@@ -571,8 +574,8 @@ light and see it switch on at that level.
 
 ### Plan: live updates via websocket (t-16)
 
-Status: done 2026-11-21 (code and tests; the real-hub check below is still
-outstanding)
+Status: done 2026-11-21; real-hub check done by the owner (reported
+2026-12-26)
 
 Goal: A change made outside the dashboard (IKEA app, wall switch, remote)
 shows on the cards within about two seconds, without waiting for the 30 s poll.
