@@ -29,8 +29,8 @@ take the next free number (see `AGENTS.md`).
 - [x] **t-11 [A·S]** Fix `generate_token.py`: `dirigera.create_token()` does not exist (also not in 1.2.x) *(generate_token.py:32)*. Use the `dirigera.hub.auth` flow (`send_challenge` + `get_token`) or call the library's `generate-token` console script. Update README usage accordingly.
 - [x] **t-12 [C·S]** Add blind up/down/stop controls using the new `BlindsStateEnum` / `Blind.set_state()`. *(superseded by t-45 for the card design; implemented there, capability guard fixed and verified offscreen)*
 - [x] **t-14 [C·M]** Add light color temperature / color controls (`set_color_temperature`, `set_light_color`). *(control logic; visual polish in t-42 and t-45)*
-- [x] **t-15 [C·L]** Expose adaptive light profiles via `hub.get_adaptive_profiles()` and `activate_adaptive_profile()`. *(done on `feat/adaptive-profiles`: a picker on each light card and a delayed refresh show what the hub applied; "Off" as a command followed in t-95; real-hub check outstanding)*
-- [x] **t-16 [C·L]** Replace manual Refresh with live updates using `Hub.create_event_listener()` (websocket). *(done on `feat/live-events`: events prompt one coalesced refresh, the poll is the fallback; real-hub check outstanding, see the plan)*
+- [x] **t-15 [C·L]** Expose adaptive light profiles via `hub.get_adaptive_profiles()` and `activate_adaptive_profile()`. *(done on `feat/adaptive-profiles`: a picker on each light card and a delayed refresh show what the hub applied; "Off" as a command followed in t-95; checked on the real hub by the owner, 2026-12-26)*
+- [x] **t-16 [C·L]** Replace manual Refresh with live updates using `Hub.create_event_listener()` (websocket). *(done on `feat/live-events`: events prompt one coalesced refresh, the poll is the fallback; checked on the real hub by the owner, 2026-12-26)*
 
 ## UI responsiveness
 
@@ -162,3 +162,25 @@ Design tasks build on each other. Recommended order: t-40 → t-43/t-44 → t-41
 - [x] **t-99 [B·M]** Review fix, docs sweep: README (purifier, adaptive profiles, live updates, room colours, energy reset, blind buttons, screenshots), stale design-doc, dirigera-api, plan, todo and AGENTS.md notes. Plan "review fixes". *(done on `docs/review-sweep`; screenshots are left to the owner)*
 - [x] **t-100 [C·S]** Mouse wheel on sliders changes the value only while the slider has focus (wheel over an unfocused slider scrolls the page); req-6 still holds. Plan "review fixes". *(done on `fix/review-quick`)*
 - [ ] **t-101 [C·S]** Consider opening upstream PRs to the `dirigera` library for two gaps found here: a method to leave an adaptive profile (`PATCH` with `"active": false` and the profile id, verified on the real hub, `doc/dirigera-api.md` §2.5 and §5 item 7) and a `reset_energy_counter()` for metering outlets (`energyConsumedAtLastReset: 0`, verified twice, §5 item 2), each with a capability check, a test and a docs note. Check upstream issues first; no real IPs, tokens or IDs in the text; claim only what was measured (id-less leave payload untried). Energy reset first, leaving an adaptive profile is lower priority; whether the reset is offered on `ElectricalSensor` (GRILLPLATS) is deferred. Material in `doc/upstream-pr/`.
+
+## Review findings and requests (2026-12-26)
+
+From an Opus review of `master` (at `a47af1f`), a review of `AGENTS.md` and
+owner requests. t-102 to t-109 are planned in `implementation-plan.md`; the rest
+is backlog.
+
+- [x] **t-102 [B·S]** Connect automatically on start when `config.ini` holds an IP and a token (`req-27`).
+- [x] **t-103 [B·M]** "Remember this hub" checkbox, ticked by default: save the IP and token to `config.ini` after a successful connect (`req-28`).
+- [x] **t-104 [A·M]** Closing the window can leave a hidden process running forever: a worker that ends during `closeEvent` loses its `finished` signal, and a command can start while the close is pending (`req-14`).
+- [x] **t-105 [B·S]** A failing scene fetch (for example an unknown scene icon) throws away the fetched devices, so the whole refresh fails.
+- [x] **t-106 [B·M]** A refresh that overlaps a command can show the old state after the command succeeded.
+- [x] **t-107 [B·S]** Finished worker threads are never deleted and pile up while the app runs.
+- [x] **t-108 [C·S]** Renames reach neither the energy cards nor the scene tiles (same for a changed scene icon).
+- [x] **t-109 [C·S]** `generate_token.py` can crash on a non-UTF-8 output before it prints the token.
+- [ ] **t-110 [C·M]** One device with unexpected data fails the whole refresh: fetch `/devices` once and convert device by device (`doc/dirigera-api.md` §1 finding 2). Wait for the hub endpoint probe before planning.
+- [ ] **t-111 [C·S]** Stopping the event listener runs on the GUI thread and can freeze a close for about 3 s.
+- [ ] **t-112 [C·S]** A dead connection can still read "Live": the event listener has no ping timeout (found by reading only).
+- [ ] **t-113 [C·S]** Keyboard focus is lost after every command because the controls are disabled while it is sent.
+- [ ] **t-114 [C·M]** The hub or token cannot be changed without restarting; more relevant once t-102 connects by itself.
+- [ ] **t-115 [C·M]** Move worker and close handling out of `dashboard.py`, and correct the README's "up to 10 seconds" for closing during an outage.
+- [ ] **t-116 [C·S]** Optional `AGENTS.md` items: shorten the layout list, use Markdown links, clarify where plan status goes and that a plan may use several branches, exclude `hardware` tests from a plain `pytest`, close the effort-scale gap, remove duplicated rules.

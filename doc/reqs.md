@@ -28,6 +28,11 @@ reused.
 - **req-22** — The dashboard can show each room in the colour the user chose in
   the IKEA app, with a toggle between colour mode and the current black and
   white (neutral) look. *(user, 2026-11-21; t-86, implemented)*
+- **req-27** — When `config.ini` holds the hub's IP and token, the dashboard
+  connects on start without a click. *(user, 2026-12-26; t-102)*
+- **req-28** — The connection form offers "Remember this hub", ticked by
+  default. When ticked, the IP and token are saved to `config.ini`, and only
+  after a successful connect. *(user, 2026-12-26; t-103)*
 
 ## Inferred
 

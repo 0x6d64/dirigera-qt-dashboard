@@ -13,6 +13,7 @@ from typing import Optional, Tuple
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -73,6 +74,11 @@ class ConnectionBlock(QWidget):
         self.token_input.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addWidget(self.token_input)
 
+        # Saved to config.ini only after a successful connect (req-28).
+        self.remember_box = QCheckBox("Remember this hub")
+        self.remember_box.setChecked(True)
+        layout.addWidget(self.remember_box)
+
         button_row = QHBoxLayout()
         button_row.setContentsMargins(0, 0, 0, 0)
         button_row.setSpacing(theme.SP8)
@@ -119,6 +125,7 @@ class ConnectionBlock(QWidget):
         for widget in (
             self.ip_input,
             self.token_input,
+            self.remember_box,
             self.discover_button,
             self.connect_button,
         ):

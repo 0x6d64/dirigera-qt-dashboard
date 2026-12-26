@@ -35,7 +35,12 @@ from PyQt6.QtWidgets import (
 import theme
 from rooms import room_colour_name
 from settings import DEFAULT_CURRENCY, DEFAULT_PRICE_PER_KWH
-from widgets.cardbase import CardBase, RoomSectionHeader, label_style
+from widgets.cardbase import (
+    CardBase,
+    RoomSectionHeader,
+    device_name,
+    label_style,
+)
 from widgets.grid import CardGrid
 from widgets.metric import MetricWidget
 from widgets.text import (
@@ -230,6 +235,10 @@ class EnergyCard(CardBase):
     def _redraw(self) -> None:
         """Show the readings, footer and state of `self.device`."""
         attrs = getattr(self.device, "attributes", None)
+        self._set_name(device_name(self.device))
+        self.reset_button.setAccessibleName(f"{self.full_name} reset usage")
+        self.confirm_button.setAccessibleName(f"{self.full_name} confirm reset")
+        self.cancel_button.setAccessibleName(f"{self.full_name} cancel reset")
         if self.power_metric is not None:
             self.power_metric.set_value(getattr(attrs, "current_active_power", None))
         text = self._format_captions(attrs)

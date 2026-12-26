@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from conftest import StubHub, StubScene, make_device
+from PyQt6 import sip
 
 import dashboard
 import workers
@@ -179,7 +180,7 @@ def test_reconnecting_to_a_hub_replaces_the_listener(
     assert connected._event_worker is not old
     assert old is not None and old.stop_requested()
     assert hub.listener_stop.is_set()
-    wait_until(lambda: not old.isRunning())
+    wait_until(lambda: sip.isdeleted(old) or not old.isRunning())
     connected._stop_events()  # the second listener blocks until stopped
 
 
@@ -205,7 +206,7 @@ def test_a_failed_connect_stops_the_listener(
     wait_until(lambda: connected._connect_worker is None)
     assert connected._event_worker is None
     assert old is not None and old.stop_requested()
-    wait_until(lambda: not old.isRunning())
+    wait_until(lambda: sip.isdeleted(old) or not old.isRunning())
 
 
 def test_closing_stops_the_listener_and_waits_for_it(

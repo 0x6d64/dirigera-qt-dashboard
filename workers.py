@@ -188,8 +188,10 @@ class RefreshWorker(QThread):
     downloads all of `/home`, so only connect, manual and timer refreshes ask.
     """
 
-    # devices, scenes, adaptive profiles (a list, or None when not fetched)
-    refreshed = pyqtSignal(list, list, object)  # type: ignore[call-arg]
+    # devices; scenes (None when their fetch failed); adaptive profiles (None
+    # when not fetched)
+    refreshed = pyqtSignal(list, object, object)  # type: ignore[call-arg]
+    _scenes_broken = False  # one traceback per outage, not one per fetch
     failed = pyqtSignal(str)  # type: ignore[call-arg]
 
     def __init__(
@@ -200,19 +202,31 @@ class RefreshWorker(QThread):
     ) -> None:
         super().__init__(parent)
         self._hub = hub
-        self._with_profiles = with_profiles
+        self.with_profiles = with_profiles
 
     def run(self) -> None:
-        """Fetch both collections and emit them together, or the error text."""
+        """Fetch both collections and emit them together, or the error text.
+
+        Only the devices are essential: one scene the library cannot read must
+        not hide them (t-105).
+        """
         try:
             devices = self._hub.get_all_devices()
-            scenes = self._hub.get_scenes()
         except Exception as e:  # thread boundary: an escape would be lost
             log.exception("Refreshing from the hub failed")
             self.failed.emit(str(e))
             return
+        scenes: Optional[List[Any]] = None
+        try:
+            scenes = self._hub.get_scenes()
+        except Exception as e:  # as above
+            if RefreshWorker._scenes_broken:
+                log.warning("Fetching scenes still fails: %s", type(e).__name__)
+            else:
+                log.exception("Fetching scenes failed")
+        RefreshWorker._scenes_broken = scenes is None
         profiles: Optional[List[Any]] = None
-        if self._with_profiles:
+        if self.with_profiles:
             # A failed profile fetch never fails the refresh (req-2).
             try:
                 profiles = list(self._hub.get_adaptive_profiles())

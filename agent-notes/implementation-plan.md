@@ -26,6 +26,102 @@ may end with an `> **Executed …**` note listing branch and commit hashes.
 
 ## Plans
 
+### Plan: review findings and auto-connect (t-102 … t-109)
+
+Status: done 2026-12-26; the owner's real-hub checks of closing, saving and
+connecting on start are outstanding
+
+Goal: fix the main findings of the 2026-12-26 review, and connect to a
+remembered hub without a click. One branch, `fix/review-findings`, from
+`master`. Not covered: t-110 to t-116.
+Affected files: `dashboard.py`, `workers.py`, `settings.py`,
+`widgets/connection.py`, `widgets/energy.py`, `widgets/scene.py`,
+`generate_token.py`, `config.ini.example`, tests, `README.md`,
+`doc/design-doc.md`, `doc/reqs.md`, `agent-notes/todo.md`.
+
+Each commit checks off its `t-` item. Commit 1 also carries the new todo items,
+requirements and this plan.
+
+#### Commit 1 — "always finish a pending close" (t-104) ✓ executed 2026-12-26
+1. While a close is pending, poll `_running_workers()` from a repeating timer
+   (about 100 ms) and close and quit once it is empty. Drop the reliance on
+   each worker's `finished` signal.
+2. `run_device_command` and `trigger_scene` start nothing once `_close_pending`
+   is set.
+3. Tests in `tests/test_close.py`: a worker whose `finished` signal never
+   arrives (block its signals) still ends the close; a command or scene during
+   a pending close starts no worker.
+
+#### Commit 2 — "keep devices when scenes fail to load" (t-105) ✓ executed 2026-12-26
+1. `RefreshWorker` fetches scenes in their own `try` and emits `None` on
+   failure, as it does for profiles; the dashboard keeps the earlier scenes.
+2. The status line says that the scenes could not be loaded.
+3. Test: scenes raise on the first load, device cards still appear.
+
+#### Commit 3 — "ignore fetches that overlap a command" (t-106) ✓ executed 2026-12-26
+1. Count finished commands; each refresh remembers the count at its start.
+2. Discard a result if a command finished since then, or one is still running,
+   and fetch again: at once if none is running, else when the last one ends.
+   The repeated fetch keeps `with_profiles`.
+3. Test: refresh starts, command succeeds, old result arrives; the card keeps
+   the new state and one more fetch follows.
+
+#### Commit 4 — "delete finished worker threads" (t-107) ✓ executed 2026-12-26
+1. On `finished`, drop the Python reference (attribute or list entry), then
+   `deleteLater`. No later `isRunning()` call may reach a deleted thread.
+2. Covers connect, refresh, event, scene and command workers.
+3. Test: after many refreshes and commands the window holds no extra `QThread`
+   children.
+
+#### Commit 5 — "update names on energy cards and scene tiles" (t-108) ✓ executed 2026-12-26
+1. `EnergyCard` redraw adopts the new name, including the reset buttons'
+   accessible names.
+2. `SceneTile.update_from_scene` adopts name, glyph and accessible name; fix its
+   docstring. Add the scene icon to `_data_signature`.
+3. Tests: rename a device and a scene, change a scene icon.
+
+#### Commit 6 — "print the token in plain ascii" (t-109) ✓ executed 2026-12-26
+1. Replace "✓" and "✗" in `generate_token.py` with ASCII text.
+2. Test: run `main()` with stubbed auth calls and a cp1252 output.
+
+#### Commit 7 — "remember the hub after connecting" (t-103) ✓ executed 2026-12-26
+1. "Remember this hub" checkbox in `ConnectionBlock`, ticked by default,
+   disabled while connecting.
+2. `save_hub_credentials(path, ip, token)` in `settings.py`: change only the
+   two `[hub]` keys, keep comments and other sections, create the file or
+   section if missing, write through a temporary file and `os.replace`.
+3. After a successful connect, save the values that were verified (not the
+   current field text). Unticked: write nothing and keep any existing file.
+4. A file that cannot be read, parsed or written is left alone; report it in
+   the status line and stay connected.
+5. Tests: new file, existing comments and sections, a `%` in the token, failed
+   connect writes nothing, unticked writes nothing, malformed file untouched.
+
+#### Commit 8 — "connect on start with saved credentials" (t-102) ✓ executed 2026-12-26
+1. After `load_config`, if both IP and token came from the file, call
+   `connect_to_hub` from the event loop (single-shot timer).
+2. A failure leaves the filled form with the usual error message.
+3. Tests: connects with both values, not with one or the placeholder token. Every
+   test that writes credentials to `config.ini` must stub `workers.Hub`, so
+   none contacts a real address.
+
+#### Commit 9 — "record auto-connect and real-hub results" ✓ executed 2026-12-26
+1. README (saved credentials, connecting), `config.ini.example` comment,
+   `doc/design-doc.md` connection block.
+2. Note the owner's real-hub checks of t-15 and t-16 as done, in `todo.md` and
+   the plans that call them outstanding.
+
+#### Commit 10 — "fix the branch review findings" ✓ executed 2026-12-26
+1. A close while connecting starts no listener or timer.
+2. Saving leaves a file that already holds the values alone, and reads headers
+   and indented keys as the parser does; the temporary file is gitignored.
+3. A config.ini read error no longer quotes the file; an ongoing scene failure
+   logs one traceback.
+
+Verification: black, ruff, mypy and pytest after each commit, stubs only. By the
+owner on the real hub before the merge: close several times while "Live"; start
+with a saved `config.ini`; connect once from an empty one.
+
 ### Plan: review fixes (t-96, t-97, t-98, t-99, t-100)
 
 Status: done 2026-11-22
@@ -89,6 +185,8 @@ Verification: grep the docs for the old wording; gates.
 > (the owner adds them).
 
 ### Plan: adaptive light profiles (t-15)
+
+The owner reported the real-hub check of t-15 as done on 2026-12-26.
 
 Status: done 2026-11-22 (picker and activation on `feat/adaptive-profiles`; "Off" command on `feat/adaptive-off`)
 
@@ -483,8 +581,8 @@ light and see it switch on at that level.
 
 ### Plan: live updates via websocket (t-16)
 
-Status: done 2026-11-21 (code and tests; the real-hub check below is still
-outstanding)
+Status: done 2026-11-21; real-hub check done by the owner (reported
+2026-12-26)
 
 Goal: A change made outside the dashboard (IKEA app, wall switch, remote)
 shows on the cards within about two seconds, without waiting for the 30 s poll.

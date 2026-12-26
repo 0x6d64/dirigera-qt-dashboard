@@ -50,6 +50,7 @@ from settings import (
     EnergySettings,
     parse_discovery_settings,
     parse_energy_settings,
+    save_hub_credentials,
     ui_settings,
 )
 from widgets.card import DeviceCard, control_shape, device_sort_key
@@ -86,6 +87,8 @@ SCENE_REFRESH_DELAY_MS = 1500
 # The hub applies an adaptive profile a few seconds after the command; the
 # card then learns what it really did (t-15, doc/dirigera-api.md §5 item 7).
 ADAPTIVE_REFRESH_DELAY_MS = 5000
+# How often a pending close looks whether the last worker has ended.
+CLOSE_POLL_MS = 100
 # First-load placeholders: how many, and how tall (about one device card).
 SKELETON_CARDS = 3
 SKELETON_HEIGHT = theme.SP24 * 5
@@ -160,6 +163,20 @@ def _scroll_value(area: QScrollArea) -> int:
     """Return the vertical scroll position of `area` (0 without a bar)."""
     bar = area.verticalScrollBar()
     return bar.value() if bar is not None else 0
+
+
+def _read_problem(error: Exception) -> str:
+    """Describe why config.ini was unreadable, without quoting its lines.
+
+    A parser message repeats the offending line, which may hold the token.
+    """
+    if not isinstance(error, configparser.Error):
+        return str(error)
+    line = getattr(error, "lineno", None)
+    if line is None and isinstance(error, configparser.ParsingError):
+        line = error.errors[0][0] if error.errors else None
+    where = f" at line {line}" if line is not None else ""
+    return f"{type(error).__name__}{where}"
 
 
 def scan_scope_text(networks: List[str]) -> str:
@@ -271,6 +288,14 @@ class DirigeraDashboard(QMainWindow):
         self._event_gap = False
         # Set while a close waits for running workers (see closeEvent).
         self._close_pending = False
+        # Set by every close, deferred or not: nothing new starts after it, also
+        # not from a signal that was already queued.
+        self._closing = False
+        # Polls instead of waiting for `finished`: a worker that ends while the
+        # close is being set up would never deliver it (t-104).
+        self._close_timer = QTimer(self)
+        self._close_timer.setInterval(CLOSE_POLL_MS)
+        self._close_timer.timeout.connect(self._finish_pending_close)
         # (room section, its card grid), in display order, for search filtering.
         self._room_sections: List[Tuple[QWidget, CardGrid]] = []
         # Live widgets, so a refresh updates them in place (t-19): room id ->
@@ -283,6 +308,15 @@ class DirigeraDashboard(QMainWindow):
         self.skeleton: Optional[CardGrid] = None
         self._summary_text = ""
         self._status_is_failure = False
+        self._scenes_failed = False  # the last fetch had no scenes (t-105)
+        # What to save once the running connect attempt succeeds (t-103).
+        self._credentials_to_save: Optional[Tuple[str, str]] = None
+        self._save_problem = ""
+        self._config_problem = ""  # invalid settings, kept in the status line
+        # Connects with saved credentials once the event loop runs (req-27).
+        self._auto_connect_timer = QTimer(self)
+        self._auto_connect_timer.setSingleShot(True)
+        self._auto_connect_timer.timeout.connect(self.connect_to_hub)
         # True while the running fetch was started by the timer, not the user.
         self._poll_interval = POLL_INTERVAL_S
         self.refresh_timer = QTimer(self)
@@ -297,15 +331,25 @@ class DirigeraDashboard(QMainWindow):
         self._adaptive_refresh_timer.timeout.connect(self._request_background_refresh)
         # Set when a scene refresh came due while a fetch was already running.
         self._refresh_pending = False
+        # A fetch that overlaps a command may hold the state from before it, so
+        # its result is dropped and fetched again (t-106).
+        self._commands_running = 0
+        self._commands_finished = 0
+        self._fetch_mark = 0  # `_commands_finished` when the fetch started
+        self._refetch_after_commands = False
+        self._profiles_owed = False  # a dropped fetch asked for profiles
         # Single-shot: the first event of a burst starts it (t-16).
         self._event_timer = QTimer(self)
         self._event_timer.setSingleShot(True)
         self._event_timer.timeout.connect(self._request_background_refresh)
         self.init_ui()
-        self.load_config()
+        if self.load_config():
+            self._auto_connect_timer.start(0)
 
-    def load_config(self) -> None:
+    def load_config(self) -> bool:
         """Load saved credentials from config.ini next to dashboard.py.
+
+        Returns True when the file held both the IP address and a token.
 
         A missing file is normal. An unreadable or malformed one is reported
         in the status caption and leaves the fields empty.
@@ -316,15 +360,17 @@ class DirigeraDashboard(QMainWindow):
             self.energy_settings.price_per_kwh, self.energy_settings.currency
         )
         if not CONFIG_PATH.exists():
-            return
+            return False
         # No interpolation: a "%" in a token must stay literal.
         config = configparser.ConfigParser(interpolation=None)
         try:
             with open(CONFIG_PATH, encoding="utf-8-sig") as file:
                 config.read_file(file)
         except (configparser.Error, OSError, UnicodeDecodeError) as error:
-            self.set_status_text(f"Could not read config.ini: {error}", "danger")
-            return
+            self.set_status_text(
+                f"Could not read config.ini: {_read_problem(error)}", "danger"
+            )
+            return False
         ignored: List[str] = []
         if "discovery" in config:
             self.discovery_settings, problems = parse_discovery_settings(
@@ -338,20 +384,21 @@ class DirigeraDashboard(QMainWindow):
             )
             ignored += [f"[energy] {p}" for p in problems]
         if ignored:
-            self.set_status_text(
+            self._config_problem = (
                 "Ignored invalid settings in config.ini ("
                 + "; ".join(ignored)
-                + "); using defaults",
-                "danger",
+                + "); using defaults"
             )
+            self.set_status_text(self._config_problem, "danger")
         if "hub" not in config:
-            return
+            return False
         hub = config["hub"]
         if "ip_address" in hub:
             self.connection_block.ip_input.setText(hub["ip_address"])
         token = hub.get("token", "")
         if token and token != "YOUR_TOKEN_HERE":
             self.connection_block.token_input.setText(token)
+        return all(self.connection_block.credentials())
 
     def init_ui(self) -> None:
         self.setWindowTitle("Dirigera Dashboard")
@@ -785,6 +832,7 @@ class DirigeraDashboard(QMainWindow):
 
     def connect_to_hub(self) -> None:
         """Verify the entered credentials in a background thread (t-17)."""
+        self._auto_connect_timer.stop()  # a click came first
         if self._connect_worker is not None:
             return  # a probe is already in flight
 
@@ -801,6 +849,8 @@ class DirigeraDashboard(QMainWindow):
             self.connection_block.set_message("Enter a valid IP address", "danger")
             return
         self.connection_block.set_message("")
+        remember = self.connection_block.remember_box.isChecked()
+        self._credentials_to_save = (ip_address, token) if remember else None
 
         # State 2 of design-doc.md §3.1: the form is disabled and the chip
         # reports progress while the credentials are verified.
@@ -811,22 +861,41 @@ class DirigeraDashboard(QMainWindow):
         worker.connected.connect(self._on_connected)
         worker.failed.connect(self._on_connect_failed)
         worker.finished.connect(self._on_connect_worker_done)
+        worker.finished.connect(worker.deleteLater)
         self._connect_worker = worker
         worker.start()
 
     def _on_connected(self, hub: Hub, ip_address: str) -> None:
         """Adopt the verified hub and load its data."""
+        if self._closing:
+            return  # closed while connecting: start no listener or timer
         self._stop_events()  # a listener of an earlier hub must not outlive it
         self.hub = hub
         self._hub_ip = ip_address
         self.status_chip.set_status(f"Hub online · {ip_address}", "ok")
         self.set_status_text(f"Connected to hub at {ip_address}", "ok")
+        self._save_credentials()
         self.refresh_button.setEnabled(True)
         self.show_views()
         self._show_skeleton()
         self.refresh_devices()
         self.refresh_timer.start()
         self._start_events()
+
+    def _save_credentials(self) -> None:
+        """Save the verified credentials if the user asked for it (req-28)."""
+        credentials, self._credentials_to_save = self._credentials_to_save, None
+        self._save_problem = ""
+        if credentials is None:
+            return
+        try:
+            save_hub_credentials(CONFIG_PATH, *credentials)
+        except (OSError, UnicodeError, configparser.Error, ValueError) as error:
+            # A parser message can quote the file's lines, the token included.
+            reason = type(error).__name__
+            log.warning("Saving the hub to config.ini failed: %s", reason)
+            self._save_problem = f"could not save to config.ini ({reason})"
+            self.set_status_text(f"Connected; {self._save_problem}", "danger")
 
     def _show_skeleton(self) -> None:
         """Show placeholder cards until the first fetch arrives (§8.13).
@@ -903,7 +972,7 @@ class DirigeraDashboard(QMainWindow):
         and timer refreshes fetch them, not the event-driven ones (t-15).
         """
         hub = self.hub
-        if hub is None or self._close_pending:
+        if hub is None or self._closing:
             return  # a pending close waits for workers; it starts no new ones
         if self._refresh_worker is not None:
             return  # one fetch at a time
@@ -912,23 +981,27 @@ class DirigeraDashboard(QMainWindow):
         self.refresh_button.setText("Refreshing…")
         self.refresh_button.setEnabled(False)
 
+        with_profiles = with_profiles or self._profiles_owed
+        self._profiles_owed = False
+        self._fetch_mark = self._commands_finished
         worker = RefreshWorker(hub, self, with_profiles=with_profiles)
-        worker.refreshed.connect(self._on_refreshed)
+        worker.refreshed.connect(self._on_fetched)
         worker.failed.connect(self._on_refresh_failed)
         worker.finished.connect(self._on_refresh_worker_done)
+        worker.finished.connect(worker.deleteLater)
         self._refresh_worker = worker
         worker.start()
 
     def _start_events(self) -> None:
         """Listen for hub events; they only prompt a refresh (t-16)."""
         hub = self.hub
-        if hub is None:
+        if hub is None or self._closing:
             return
-        self._event_workers = [w for w in self._event_workers if w.isRunning()]
         worker = EventWorker(hub, self)
         worker.opened.connect(self._on_events_opened)
         worker.received.connect(self._on_hub_event)
         worker.lost.connect(self._on_events_lost)
+        self._delete_when_finished(worker)
         self._event_worker = worker
         self._event_workers.append(worker)
         worker.start()
@@ -977,7 +1050,7 @@ class DirigeraDashboard(QMainWindow):
             return
         if (
             self.hub is None
-            or self._close_pending
+            or self._closing
             or self.isMinimized()
             or self._event_timer.isActive()
         ):
@@ -986,7 +1059,7 @@ class DirigeraDashboard(QMainWindow):
 
     def _request_background_refresh(self) -> None:
         """Refresh in the background now, or once the running fetch ends."""
-        if self.hub is None or self._close_pending:
+        if self.hub is None or self._closing:
             return
         if self._refresh_worker is not None:
             self._refresh_pending = True
@@ -1001,6 +1074,7 @@ class DirigeraDashboard(QMainWindow):
             event is not None
             and event.type() == QEvent.Type.WindowStateChange
             and self.hub is not None
+            and not self._closing
         ):
             if self.isMinimized():
                 self.refresh_timer.stop()
@@ -1031,15 +1105,45 @@ class DirigeraDashboard(QMainWindow):
             (
                 str(getattr(s, "id", "")),
                 str(getattr(getattr(s, "info", None), "name", "")),
+                str(getattr(getattr(s, "info", None), "icon", "")),
             )
             for s in scenes
         ]
         return (tuple(device_part), tuple(scene_part), tuple(profile_options(profiles)))
 
+    def _on_fetched(
+        self,
+        devices: List[Any],
+        scenes: Optional[List[Scene]],
+        profiles: Optional[List[Any]],
+    ) -> None:
+        """Apply the running fetch, unless a command overlapped it (t-106)."""
+        overlapped = (
+            self._commands_running > 0 or self._commands_finished != self._fetch_mark
+        )
+        if not overlapped:
+            self._on_refreshed(devices, scenes, profiles)
+            return
+        worker = self._refresh_worker
+        if worker is not None and worker.with_profiles:
+            self._profiles_owed = True
+        if self._commands_running:
+            self._refetch_after_commands = True
+        else:
+            self._request_background_refresh()
+
+    def _command_ended(self) -> None:
+        """Count a finished command; fetch again if one spoiled a fetch."""
+        self._commands_running -= 1
+        self._commands_finished += 1
+        if not self._commands_running and self._refetch_after_commands:
+            self._refetch_after_commands = False
+            self._request_background_refresh()
+
     def _on_refreshed(
         self,
         devices: List[Any],
-        scenes: List[Scene],
+        scenes: Optional[List[Scene]],
         profiles: Optional[List[Any]] = None,
     ) -> None:
         """Bring the views up to date with a successful fetch (t-19).
@@ -1049,8 +1153,12 @@ class DirigeraDashboard(QMainWindow):
         vanished ids remove them. Devices the hub marks hidden are left out
         everywhere: cards, energy view and the status counts (t-89). `profiles`
         is `None` when this fetch did not ask for them or failed: the earlier
-        list stays (t-15).
+        list stays (t-15). `scenes` is `None` when their fetch failed: the
+        earlier scenes stay and the status line says so (t-105).
         """
+        self._scenes_failed = scenes is None
+        if scenes is None:
+            scenes = self.scenes
         if profiles is not None:
             self.adaptive_profiles = profiles
         devices = [device for device in devices if not is_hidden_device(device)]
@@ -1061,7 +1169,10 @@ class DirigeraDashboard(QMainWindow):
         if self._hub_ip:
             self.status_chip.set_status(f"Hub online · {self._hub_ip}", "ok")
 
-        signature = self._data_signature(devices, scenes, self.adaptive_profiles)
+        signature = (
+            self._data_signature(devices, scenes, self.adaptive_profiles),
+            self._scenes_failed,
+        )
         if signature == self._signature:
             # Nothing changed: leave the widget tree and caption alone, except
             # for undoing an earlier failure message and ageing "Last seen".
@@ -1221,10 +1332,17 @@ class DirigeraDashboard(QMainWindow):
     def _summary(self) -> str:
         """The status line counts: devices, rooms and the scenes on screen."""
         scenes = len(self._visible_scenes(self.scenes))
-        return (
+        text = (
             f"Found {len(self.devices)} devices in {len(self._room_sections)} rooms "
             f"and {scenes} scenes"
         )
+        if self._scenes_failed:
+            text += "; scenes could not be loaded"
+        if self._save_problem:
+            text += f"; {self._save_problem}"
+        if self._config_problem:
+            text += f". {self._config_problem}"
+        return text
 
     def _on_automatic_toggled(self, shown: bool) -> None:
         """Show or hide automatic scenes and remember the choice (t-90).
@@ -1350,16 +1468,22 @@ class DirigeraDashboard(QMainWindow):
         card is pending is ignored (nothing is sent, `None` is returned) and
         the card is resynced, so a control snaps back to the real value. This
         keeps two quick commands from racing on the hub.
+
+        Nothing is sent once a close is pending: a late slider commit must not
+        start a worker while the window waits for the others.
         """
+        if self._closing:
+            return None
         if card.is_pending:
             card.sync_from_device()
             return None
-        self._command_workers = [w for w in self._command_workers if w.isRunning()]
         card.set_pending(True)
         worker = CommandWorker(card, command, action, self)
         worker.succeeded.connect(self._on_command_done)
         worker.failed.connect(self._on_command_failed)
+        self._delete_when_finished(worker)
         self._command_workers.append(worker)
+        self._commands_running += 1
         worker.start()
         return worker
 
@@ -1391,6 +1515,7 @@ class DirigeraDashboard(QMainWindow):
         if not _is_deleted(card):
             card.set_pending(False)
             card.sync_from_device()
+        self._command_ended()
 
     def _on_command_failed(
         self, card: CommandTarget, action: str, message: str
@@ -1401,6 +1526,7 @@ class DirigeraDashboard(QMainWindow):
             card.set_pending(False)
             card.sync_from_device()
             card.show_error(f"Couldn't {action}: {message}")
+        self._command_ended()
 
     def toggle_device_power(self, card: DeviceCard, turn_on: bool) -> None:
         """Switch a light or outlet on or off."""
@@ -1489,7 +1615,7 @@ class DirigeraDashboard(QMainWindow):
 
     def _schedule_adaptive_refresh(self, _card: object = None) -> None:
         """(Re)start the delayed refresh that shows what the hub applied."""
-        if self._close_pending:
+        if self._closing:
             return
         self._adaptive_refresh_timer.start(ADAPTIVE_REFRESH_DELAY_MS)
 
@@ -1535,12 +1661,14 @@ class DirigeraDashboard(QMainWindow):
         Feedback stays inline in the tile: the design forbids a modal dialog
         for scene activation (§8.10.3).
         """
-        self._scene_workers = [w for w in self._scene_workers if w.isRunning()]
+        if self._closing:
+            return
         tile.set_busy(True)
 
         worker = SceneTriggerWorker(tile.scene, self)
         worker.triggered.connect(self._on_scene_triggered)
         worker.failed.connect(self._on_scene_failed)
+        self._delete_when_finished(worker)
         self._scene_workers.append(worker)
         worker.start()
 
@@ -1550,7 +1678,7 @@ class DirigeraDashboard(QMainWindow):
         if tile is not None:
             tile.show_activated()
         # Restarting coalesces quick activations into one fetch.
-        if self._close_pending:
+        if self._closing:
             return
         self._scene_refresh_timer.start(SCENE_REFRESH_DELAY_MS)
 
@@ -1575,6 +1703,25 @@ class DirigeraDashboard(QMainWindow):
                 return card
         return None
 
+    def _delete_when_finished(self, worker: QThread) -> None:
+        """Forget and delete `worker` once its thread has ended (t-107)."""
+        worker.finished.connect(self._forget_worker)
+        worker.finished.connect(worker.deleteLater)
+
+    def _forget_worker(self) -> None:
+        """Drop every reference to a finished worker before Qt deletes it."""
+        worker = self.sender()
+        if worker is self._event_worker:
+            self._event_worker = None
+        workers: List[List[Any]] = [
+            self._event_workers,
+            self._scene_workers,
+            self._command_workers,
+        ]
+        for held in workers:
+            if worker in held:
+                held.remove(worker)
+
     def _running_workers(self) -> List[QThread]:
         """Return every worker thread that is still running."""
         workers: List[Optional[QThread]] = [
@@ -1596,7 +1743,9 @@ class DirigeraDashboard(QMainWindow):
         while any worker runs, the window only hides; the close completes,
         and the application quits, once the last worker has finished.
         """
+        self._closing = True
         self.refresh_timer.stop()
+        self._auto_connect_timer.stop()
         self._scene_refresh_timer.stop()
         self._adaptive_refresh_timer.stop()
         self._event_timer.stop()
@@ -1604,25 +1753,21 @@ class DirigeraDashboard(QMainWindow):
         discovery = getattr(self, "discovery_thread", None)
         if discovery is not None and discovery.isRunning():
             discovery.request_stop()
-        running = self._running_workers()
-        if not running:
+        if not self._running_workers():
+            self._close_timer.stop()
             super().closeEvent(event)
             return
         if event is not None:
             event.ignore()
         self.hide()
-        if not self._close_pending:
-            self._close_pending = True
-            for worker in running:
-                worker.finished.connect(self._finish_pending_close)
+        self._close_pending = True
+        self._close_timer.start()
 
     def _finish_pending_close(self) -> None:
         """Complete a deferred close once no worker is running any more."""
-        sender = self.sender()
-        if isinstance(sender, QThread):
-            sender.wait()  # finished is emitted just before run() returns
         if self._running_workers():
             return
+        self._close_timer.stop()
         self.close()
         # A hidden window closing does not trigger quit-on-last-window.
         QApplication.quit()

@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from conftest import StubHub, StubScene, make_device
+from PyQt6.QtCore import QThread
 
 import dashboard
 import workers
@@ -460,3 +461,107 @@ def test_pending_card_is_not_rebuilt_until_the_command_ends(
     rebuilt = _cards(connected)["l1"]
     assert rebuilt is not card
     assert hasattr(rebuilt, "temperature_slider")
+
+
+def test_failing_scenes_keep_the_devices(
+    window: Any, monkeypatch: pytest.MonkeyPatch, wait_until: Callable[..., None]
+) -> None:
+    hub = StubHub(devices=[make_device("light", "l1", "Lamp", is_on=True)])
+
+    def broken() -> list[Any]:
+        raise ValueError("unknown scene icon")
+
+    monkeypatch.setattr(hub, "get_scenes", broken)
+    window.hub = hub
+    window.refresh_devices()
+    wait_until(lambda: window._refresh_worker is None and bool(window._device_cards))
+    assert list(window._device_cards) == ["l1"]
+    assert "scenes could not be loaded" in window.status_label.text()
+
+
+@pytest.mark.parametrize("command_ends_first", [True, False])
+def test_a_fetch_that_overlaps_a_command_is_fetched_again(
+    window: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    wait_until: Callable[..., None],
+    command_ends_first: bool,
+) -> None:
+    hub = StubHub(devices=[make_device("light", "l1", "Lamp", is_on=False)])
+    window.hub = hub
+    window.refresh_devices()
+    wait_until(lambda: window._refresh_worker is None and bool(window._device_cards))
+    card = window._device_cards["l1"]
+
+    fetch_gate, command_gate = threading.Event(), threading.Event()
+    fetches: list[int] = []
+
+    def old_then_new() -> list[Any]:
+        fetches.append(1)
+        if len(fetches) == 1:
+            fetch_gate.wait(5)
+            return [make_device("light", "l1", "Lamp", is_on=False)]
+        return [make_device("light", "l1", "Lamp", is_on=True)]
+
+    monkeypatch.setattr(hub, "get_all_devices", old_then_new)
+    profile_calls = hub.profile_calls
+    window.refresh_devices()
+
+    def switch_on() -> None:
+        command_gate.wait(5)
+        card.device.attributes.is_on = True
+
+    window.run_device_command(card, switch_on, "switch on")
+    if command_ends_first:
+        command_gate.set()
+        wait_until(lambda: not window._commands_running)
+        fetch_gate.set()
+    else:
+        fetch_gate.set()
+        wait_until(lambda: window._refresh_worker is None)
+        assert card.is_pending
+        command_gate.set()
+    wait_until(lambda: len(fetches) == 2 and window._refresh_worker is None)
+    assert not window._commands_running
+    assert card.switch.isChecked()
+    assert hub.profile_calls == profile_calls + 2  # the repeat asks again
+
+
+def test_finished_workers_are_deleted(
+    window: Any, wait_until: Callable[..., None]
+) -> None:
+    window.hub = StubHub(devices=[make_device("light", "l1", "Lamp", is_on=False)])
+    window.refresh_devices()
+    wait_until(lambda: window._refresh_worker is None and bool(window._device_cards))
+    card = window._device_cards["l1"]
+    for _ in range(5):
+        window.refresh_devices()
+        window.run_device_command(card, lambda: None, "nothing")
+        wait_until(lambda: not window.findChildren(QThread))
+    assert window._command_workers == []
+
+
+def test_renames_reach_scene_tiles_and_energy_cards(window: Any) -> None:
+    def meter(name: str) -> Any:
+        return make_device("outlet", "o1", name, current_active_power=5.0)
+
+    window._on_refreshed([meter("Old plug")], [StubScene("s1", "Old scene")])
+    window._on_refreshed([meter("New plug")], [StubScene("s1", "New scene")])
+    tile = window.scenes_grid.cards()[0]
+    assert tile.name_label.text() == "New scene"
+    assert tile.activate_button.accessibleName() == "Activate New scene"
+    card = window.energy_view.cards()[0]
+    assert card.full_name == "New plug"
+    assert card.reset_button.accessibleName() == "New plug reset usage"
+
+
+def test_a_changed_scene_icon_is_redrawn(window: Any) -> None:
+    def scene(icon: str) -> Any:
+        stub = StubScene("s1", "Evening")
+        stub.info.icon = icon
+        return stub
+
+    window._on_refreshed([], [scene("scenes_book")])
+    tile = window.scenes_grid.cards()[0]
+    before = tile.glyph_label.pixmap().toImage()
+    window._on_refreshed([], [scene("scenes_moon")])
+    assert tile.glyph_label.pixmap().toImage() != before

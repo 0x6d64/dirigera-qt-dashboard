@@ -426,7 +426,8 @@ Label size, medium weight, `text-2`, sentence case. Placed above each room's car
 ### 8.12 Connection block (not-connected state)
 
 Centred in the content area: heading "Connect to your hub", one help line, IP field,
-token field, Discover and Connect buttons. No grid behind it. `[proposed]`
+token field, a "Remember this hub" checkbox (ticked by default), Discover and Connect
+buttons. No grid behind it. `[proposed]`
 
 ### 8.13 Skeleton
 
@@ -444,7 +445,8 @@ modal is the hub chooser (`HubSelectionDialog`). `[proposed]`
 ### 9.1 Not connected
 
 Header: title, grey chip "Not connected", search and view switcher disabled. Content:
-connection block (8.12). `[proposed]`
+connection block (8.12). With a saved IP and token the app starts connecting by itself
+(req-27). `[proposed]`
 
 ### 9.2 Rooms
 
