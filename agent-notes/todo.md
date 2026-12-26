@@ -177,10 +177,11 @@ is backlog.
 - [x] **t-107 [B·S]** Finished worker threads are never deleted and pile up while the app runs.
 - [x] **t-108 [C·S]** Renames reach neither the energy cards nor the scene tiles (same for a changed scene icon).
 - [x] **t-109 [C·S]** `generate_token.py` can crash on a non-UTF-8 output before it prints the token.
-- [ ] **t-110 [C·M]** One device with unexpected data fails the whole refresh: fetch `/devices` once and convert device by device (`doc/dirigera-api.md` §1 finding 2). Wait for the hub endpoint probe before planning.
+- [ ] **t-110 [C·M]** One device with unexpected data fails the whole refresh, and each refresh downloads `/devices` 12 times (`doc/dirigera-api.md` §1 finding 2). **Upstream only** (owner, 2026-12-26: no fork, no copy of library logic in the app): propose that `get_all_devices()` fetches once, and that a bad device or scene is skipped and reported instead of failing the call. Goes with t-101; upstream issues not yet searched for this.
 - [ ] **t-111 [C·S]** Stopping the event listener runs on the GUI thread and can freeze a close for about 3 s.
 - [ ] **t-112 [C·S]** A dead connection can still read "Live": the event listener has no ping timeout (found by reading only).
 - [ ] **t-113 [C·S]** Keyboard focus is lost after every command because the controls are disabled while it is sent.
 - [ ] **t-114 [C·M]** The hub or token cannot be changed without restarting; more relevant once t-102 connects by itself.
 - [ ] **t-115 [C·M]** Move worker and close handling out of `dashboard.py`, and correct the README's "up to 10 seconds" for closing during an outage.
 - [ ] **t-116 [C·S]** Optional `AGENTS.md` items: shorten the layout list, use Markdown links, clarify where plan status goes and that a plan may use several branches, exclude `hardware` tests from a plain `pytest`, close the effort-scale gap, remove duplicated rules.
+- [ ] **t-117 [B·S]** `tools/hub_get.py` calls its output safe to share but redacts only `serialNumber`; also redact e-mail, coordinates, user names, Thread and Matter credentials (`doc/dirigera-api.md` §5).

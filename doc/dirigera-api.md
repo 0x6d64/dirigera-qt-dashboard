@@ -8,8 +8,8 @@ Tags: `[lib]` read in the library source or its README; `[unverified]` needs rea
 data before it is relied on; `[opinion]` judgment, open to challenge; `[known]` general
 knowledge, not re-tested. Sections 1 to 4 were written
 without a hub and rest on the library source. Section 5 records what was later
-observed on a real hub (2026-11-21 and 2026-11-22) and takes precedence where
-they differ; section 4 gives a read-only way to dump payloads
+observed on a real hub (2026-11-21, 2026-11-22 and 2026-12-26) and takes
+precedence where they differ; section 4 gives a read-only way to dump payloads
 (`tools/hub_get.py`).
 
 ## 1. Findings that affect the implementation
@@ -92,7 +92,7 @@ routes are undocumented in the library `[unverified]`. Rooms only appear as
 | 5 | `room` | Optional `Room(id, name, color, icon)`; value formats of `color` and `icon` `[unverified]` |
 | 6 | `is_hidden` | Optional bool; the dashboard hides these devices like the IKEA app (owner decision, t-89) |
 | 7 | `capabilities` | `can_send`, `can_receive` (lists of camelCase attribute names) |
-| 8 | `device_set`, `remote_links` | Untyped lists; meaning `[unverified]` |
+| 8 | `device_set`, `remote_links` | Untyped lists; `remote_links` holds the ids of the linked controllers (§5 item 10); `device_set` `[unverified]` |
 | 9 | `attributes` (common) | `custom_name`, `model`, `manufacturer`, `firmware_version`, `hardware_version`, optional `serial_number`, `product_code`, `ota_*` |
 
 ### 2.3 Per type: readable attributes and setters `[lib]`
@@ -160,8 +160,9 @@ real hub 2026-11-22: `PATCH /devices/{id}`
 
 ### 2.7 Not available at all
 
-History (power, temperature, motion), "last motion" time, button presses as state,
-hub health. Anything shown over time must be sampled in memory by the app and is
+The library offers no history (power, temperature, motion), "last motion" time,
+button presses as state or hub health. The hub has routes for some of this
+(§5 items 8 and 9), but none has given readings over time. Anything shown over time must be sampled in memory by the app and is
 lost on exit. That makes sparklines a live-updates feature, not a launch feature.
 
 ## 3. Device to controls
@@ -259,7 +260,8 @@ remotes. Answers to section 4 where the data settles them:
 4. **Air quality sensor (VINDSTYRKA E2112)**: `currentTemperature`,
    `currentRH`, `currentPM25`, `vocIndex`; `maxMeasuredPM25` 999 and
    `minMeasuredPM25` 0 look like range bounds, not measured extremes.
-5. **No history found.** `/home` returns `user`, `hub`, `devices`, `users`,
+5. **No history of readings found** (see item 8 for the event log found later).
+   `/home` returns `user`, `hub`, `devices`, `users`,
    `scenes`, `rooms`, `deviceSets`, `music`, `adaptiveProfiles`: no readings
    over time. Guessed routes (`/history`, `/devices/{id}/history`,
    `/devices/{id}/measurements`, `/statistics`, `/insights`, `/energy`,
@@ -309,3 +311,48 @@ remotes. Answers to section 4 where the data settles them:
    needed and not tried. Side observation, not investigated: a later `PATCH`
    `[{"lightLevel": 100}]`, sent twice with an 8 s wait, was accepted but the
    strip stayed at 98.
+
+Items 8 to 12 were read on 2026-12-26 with `GET` requests only; names of fields,
+not personal values, are recorded. `tools/hub_get.py` hides serial numbers
+only: output of `/home`, `/users` or `/hub/*` also holds names, e-mail
+addresses, coordinates and network credentials, so do not share it (t-117).
+
+8. **Activity log.** `GET /activitylog` exists and returned `[]`, also with
+   `limit` and per `deviceId`, although the air quality sensors report changing
+   values all the time. According to the third-party client
+   [lpgera/dirigera](https://github.com/lpgera/dirigera) (not observed here) an
+   entry is one event (`id`, `name`, `deviceType`, `deviceId`, `timestamp`,
+   optional `value`), for example an open/close sensor opening, and the only
+   query parameters are `deviceId` and `limit`. Whether lights, plugs or remotes
+   create entries is `[unverified]`. It does not provide the history that t-82
+   looked for.
+9. **Further routes that answer.**
+
+   | Route | Holds |
+   | --- | --- |
+   | `/hub/status` | The gateway object with `environment` and `apiVersion`; attributes include `firmwareVersion`, `otaStatus`, `otaState`, `otaProgress`, `backendConnected`, `homestate`, `nextSunRise`, `nextSunSet`, `sunPosition`, `timezone`, `coordinates`, `permittingJoin` (the same attributes are in `/home` under `hub`) |
+   | `/hub/thread` | `threadState`, `threadJoiningState`, `nat64Enabled`, `configured`, `borderAgentID`, `extendedAddress`, `operationalDataSet` (the Thread network credential `[known]`) |
+   | `/hub/matter-bridge` | `provisioned`, `integrationPaired`, `integrationPairingAllowed`, two pairing code fields (secrets) |
+   | `/health` | `status` |
+   | `/config` | `remoteApiEndpoint`, `remoteWsEndpoint`, `remoteTokenEndpoint` |
+   | `/rooms` | `id`, `name`, `color`, `icon` |
+   | `/users`, `/users/me` | `uid`, `name`, `email`, `role`, `audience`, `remoteUser`, `verifiedUid`, `createdTimestamp` |
+   | `/music` | `playlists`, `favorites`, `authorized` |
+
+10. **Device fields the library or the app does not use.** `remoteLinks` on an
+    outlet and on both lights holds the id of a light controller. Several devices
+    carry a top-level `customIcon`. Every device reports `otaStatus` and
+    `otaState` (here `upToDate`, `readyToCheck`). Lights report
+    `deviceOnBehavior` (`behavior` `lastValue`); `startupOnOff` was
+    `startPrevious` or `startOn`. The INSPELNING plug lists `childLock` and
+    `statusLight` in `canReceive`, as the purifier does.
+11. **Scenes.** `triggers[]` of type `time` and `sunriseSunset` carry `days` and
+    `nextTriggerAt`, the latter also `offset`. The `customScene` entries have
+    `event` triggers with `conditions`, `delay`, `deviceId` and
+    `notifications` (the IKEA app's alerts). `undoAllowedDuration` is 30 on user
+    scenes and 1 on custom ones; unit `[unverified]`.
+12. **`/home` holds what a refresh needs.** It has the same device ids as
+    `/devices`, plus scenes, rooms and adaptive profiles. The app does not use
+    it for refreshes: that would mean copying the library's device dispatch,
+    and the owner does not want to fork or maintain library code (2026-12-26).
+    Improvements belong upstream (t-101, t-110).

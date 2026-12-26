@@ -54,3 +54,11 @@ Windows). Add a new one here when it costs time; do not repeat these in other do
     `widgets/card.py`) and use `StrongFocus` so it takes focus only on click or
     tab. A `QSlider` needs the same: `LabeledSlider` ignores the wheel until the
     slider has focus (`_FocusWheelSlider` in `widgets/slider.py`).
+
+## Windows taskbar
+
+14. **A venv's `pythonw.exe` is only a launcher.** The window belongs to a second
+    process started from the base Python, so Windows cannot match it to a
+    shortcut by its program. Set an AppUserModelID in the app and write the same
+    one into the shortcut (`APP_ID` in `main.py`,
+    `tools/create_shortcut.ps1`), or pinning gives a dead pin or a second button.
