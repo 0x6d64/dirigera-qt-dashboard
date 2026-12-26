@@ -16,7 +16,7 @@ hub through the `dirigera` library. Versions are authoritative in
 `pyproject.toml` and `uv.lock`; the layout is `dashboard.py` (main window), `workers.py` (worker threads),
 `settings.py` (config parsing, UI settings), `rooms.py` (room grouping),
 `adaptive.py` (adaptive light profile helpers), `network_discovery.py` (hub
-discovery), `tools/` (read-only helper scripts such as `tools/hub_get.py`),
+discovery), `tools/` (helper scripts; only `tools/hub_get.py` is read-only),
 `widgets/` (components; `widgets/cardbase.py` is the shared card base),
 `theme.py` (design tokens). Read the tree rather than trusting a description
 of it.
@@ -34,7 +34,7 @@ Orientation docs: `README.md`, `doc/design-doc.md` (visual design), `doc/diriger
   reordering, completion, and removal of tasks.
 - New tasks get the next free number = highest existing number + 1. Find it
   with `grep -ohE "t-[0-9]+" agent-notes/*.md | sort -t- -k2 -n -u | tail -1`
-  (covers open and closed items and plan references).
+  (run in Git Bash; covers open and closed items and plan references).
 - Every task carries a priority tag (`A` blocker, `B` should fix, `C` nice to
   have) and an effort tag (`S` < 1 h, `M` 1–4 h, `L` > 1 day). Update these tags
   if scope changes, but never change the ID.
@@ -69,16 +69,33 @@ Orientation docs: `README.md`, `doc/design-doc.md` (visual design), `doc/diriger
 - Commit each plan step to that branch. Bookkeeping that belongs to the plan
   (checking off `t-` items, execution markers in the plan) goes on the same
   branch.
-- When the plan is complete — all commits done and the gates green — merge the
-  branch back into the branch it was created from **with a merge commit**
-  (`git merge --no-ff`; the repo config already defaults to `merge.ff=false`),
-  then delete the merged branch (`git branch -d <branch>`).
-- Starting a plan is the standing promotion for commits made under this rule.
-  It does **not** promote unrelated changes: keep the branch limited to the
-  plan's scope.
+- When the plan is complete (all commits done and the gates green), merge the
+  branch back into the branch it was created from as described under
+  [Merging](#merging), then delete it (`git branch -d <branch>`).
+- The user's request to execute a plan authorises the commits on its branch and
+  that final merge. Writing a plan, or finding an open one, does not. It never
+  authorises a push, and it does **not** promote unrelated changes: keep the
+  branch limited to the plan's scope.
 - If a plan is abandoned or partially executed, do not merge; report the state
   and leave the decision to the user.
 - One plan per branch. Do not mix commits from two plans on one branch.
+
+### Small changes without a plan
+
+- A small, self-contained change the user asks for directly needs no plan and no
+  `t-` item. Add a `t-` item if the work is deferred. Write a plan if it needs
+  several dependent commits or a design decision.
+- When the user asks to commit it and the current branch is `master`, create a
+  `<type>/<short-slug>` branch first and commit there, unless the user asks for
+  `master`. Merge only when the user asks.
+- Related small fixes may share one branch if the user says so.
+
+### Merging
+
+- More than one commit on the branch: `git merge --no-ff <branch>`.
+- Exactly one commit: `git merge --ff-only <branch>` (rebase the branch first if
+  needed).
+- Always pass the flag; do not rely on local git config.
 
 ## Requirements
 
@@ -87,7 +104,8 @@ Orientation docs: `README.md`, `doc/design-doc.md` (visual design), `doc/diriger
 - **Never reuse a requirement number.** IDs are permanent, like todo IDs: they
   survive edits, reordering, and removal.
 - New requirements get the next free number = highest existing number + 1
-  (`grep -oE "req-[0-9]+" doc/reqs.md | sort -t- -k2 -n -u | tail -1`).
+  (`grep -oE "req-[0-9]+" doc/reqs.md | sort -t- -k2 -n -u | tail -1`, in
+  Git Bash).
 - `reqs.md` has two sections: **Explicit** (stated by the user) and
   **Inferred** (derived from tasks, code review, or discussion). Whenever
   requirements are discovered while working, record them in the matching
@@ -99,6 +117,9 @@ Orientation docs: `README.md`, `doc/design-doc.md` (visual design), `doc/diriger
 - `uv` is installed at `%APPDATA%\Python\Python311\Scripts\uv.exe` and is not on
   `PATH` in all shells. Use it for everything: `uv sync`, `uv lock`,
   `uv run <cmd>`.
+- The commit hooks call plain `uv`, so its folder must be on `PATH` when you
+  commit. Git Bash: `export PATH="$PATH:$(cygpath -u "$APPDATA")/Python/Python311/Scripts"`;
+  PowerShell: `$env:PATH += ";$env:APPDATA\Python\Python311\Scripts"`.
 - The Python requirement is in `pyproject.toml`; the `.venv` is uv-managed.
   Never install packages with `pip` directly or hand-edit `.venv`.
 - After changing `pyproject.toml` dependencies, run `uv lock` and `uv sync`, and
@@ -117,6 +138,11 @@ Orientation docs: `README.md`, `doc/design-doc.md` (visual design), `doc/diriger
     `hardware` ones; mark new tests accordingly)
 - Match the existing style: flat module layout, type hints on public
   functions, docstrings for non-obvious behavior.
+- Do not contact a real hub (running the app with a real `config.ini`,
+  [`generate_token.py`](generate_token.py), [`tools/hub_get.py`](tools/hub_get.py))
+  unless the user asks. Test with the
+  stubs in [`tests/conftest.py`](tests/conftest.py). For behaviour only hardware can show, give the
+  user the exact check and the commit to run it on.
 - Never commit secrets: `config.ini`, tokens, `token.txt`, `*.token` are
   gitignored — keep it that way.
 - `dirigera` API gotchas (verify against the version in `uv.lock` if in
@@ -138,14 +164,15 @@ Orientation docs: `README.md`, `doc/design-doc.md` (visual design), `doc/diriger
 - Hooks: after cloning run `uv run pre-commit install --install-hooks`. Commits then
   run formatting, lint and type checks (config: `.pre-commit-config.yaml`);
   pushes also run the fast tests. Do not bypass them with `--no-verify`.
-- **Never stage or commit files unless promoted by the user.** An explicit
-  request to stage/commit (e.g. "commit this") counts as promotion; finishing
+- **Never stage, commit or push unless the user asks.** An explicit request
+  (e.g. "commit this") counts as promotion; finishing
   a task or running the gates does not. When unsure, propose a commit message
   and wait.
 - Small, focused commits with short imperative messages (existing history is
   lowercase, e.g. "update packages").
-- **Do not switch branches unless the user asks for it.** The plan workflow
-  above is the only exception: create the `<type>/<slug>` branch when a plan
-  starts, and switch back to merge it when the plan is complete.
-- Do not commit directly to `master`. Work on the current plan
-  branch; check it with `git branch --show-current` instead of assuming a name.
+- **Do not switch branches unless the user asks for it**, except to create, and
+  later merge, a branch as described under
+  [Plan workflow](#plan-workflow-branches) and
+  [Small changes without a plan](#small-changes-without-a-plan).
+- Do not commit directly to `master` unless the user asks for it; check the
+  branch with `git branch --show-current` instead of assuming a name.
